@@ -6,7 +6,7 @@
 
 PS5 AI Agent is a bilingual AI file-editing assistant that runs **natively on a jailbroken PS5 as a payload ELF**. Open a UTF-8 text file in the PS5 web browser, ask a model to change it, compare the original with the proposal, and approve a separate download. API keys stay on the console; the browser only sees whether a key is configured.
 
-The native port follows the build approach of [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager): C sources compiled with the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), libmicrohttpd for HTTP and web assets embedded in the ELF. The provider layer is a catalog with fixed endpoints and a wire protocol per provider (OpenAI-compatible or Anthropic Messages), with keys held by the backend and never returned to the UI.
+The native port is C compiled with the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), libmicrohttpd for HTTP and web assets embedded in the ELF. The provider layer is a catalog with fixed endpoints and a wire protocol per provider (OpenAI-compatible or Anthropic Messages), with keys held by the backend and never returned to the UI.
 
 ## Run on the PS5
 
@@ -22,7 +22,7 @@ The native port follows the build approach of [ps5-web-file-manager](https://git
 
 The service listens only on the console's loopback address, so other devices on the LAN cannot reach it. The API accepts only requests whose `Host` is `127.0.0.1:3010` and whose `Origin` matches it. Sending the payload again stops the previous instance first. Profiles are stored under `/data/homebrew/ps5-ai-agent/providers/`.
 
-On first start the payload also adds a **PS5 AI Agent** web shortcut (title ID `AIAG03010`) to the home screen's Media category, as ps5-web-file-manager does. It writes `param.json` and `icon0.png` to `/user/app/AIAG03010/sce_sys/` only when they are missing, so later starts leave it alone. The shortcut opens `http://127.0.0.1:3010/` in the browser, which works only while the payload is running; send the ELF again after a reboot. To remove it, delete the shortcut from the home screen.
+On first start the payload also adds a **PS5 AI Agent** web shortcut (title ID `AIAG03010`) to the home screen's Media category. It writes `param.json` and `icon0.png` to `/user/app/AIAG03010/sce_sys/` only when they are missing, so later starts leave it alone. The shortcut opens `http://127.0.0.1:3010/` in the browser, which works only while the payload is running; send the ELF again after a reboot. To remove it, delete the shortcut from the home screen.
 
 ## Build the PS5 ELF
 
@@ -153,7 +153,7 @@ Project code: MIT. The PS5 ELF statically links [Mbed TLS](https://github.com/Mb
 
 PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式原生运行在已破解的 PS5 上**。在 PS5 浏览器中打开 UTF-8 文本文件，让模型生成修改建议，对照原文后批准下载副本。API Key 保存在主机上，浏览器只能看到"是否已配置"。
 
-原生移植沿用 [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) 的构建方式：用 [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) 编译 C 代码，HTTP 服务使用 libmicrohttpd，网页资源内嵌进 ELF。供应商层是一个目录，每家有固定地址和协议风格（OpenAI 兼容或 Anthropic Messages），Key 只由后端持有，不回传前端。
+原生版用 [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) 编译 C 代码，HTTP 服务使用 libmicrohttpd，网页资源内嵌进 ELF。供应商层是一个目录，每家有固定地址和协议风格（OpenAI 兼容或 Anthropic Messages），Key 只由后端持有，不回传前端。
 
 ### 在 PS5 上运行
 
@@ -169,7 +169,7 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
 
 服务只监听主机回环地址，局域网其他设备无法访问；接口只接受 `Host` 为 `127.0.0.1:3010` 且 `Origin` 一致的请求。再次发送 payload 会先结束旧实例。配置保存在 `/data/homebrew/ps5-ai-agent/providers/`。
 
-首次启动时，payload 还会参照 ps5-web-file-manager 的方式，在主屏“媒体”分类中添加 **PS5 AI 助手** 网页快捷方式（title ID `AIAG03010`）。只有 `/user/app/AIAG03010/sce_sys/` 下的 `param.json` 和 `icon0.png` 不存在时才写入，之后启动不会重复处理。快捷方式在浏览器中打开 `http://127.0.0.1:3010/`，仅在 payload 运行期间可用；重启主机后需重新发送 ELF。如需移除，在主屏删除该快捷方式即可。
+首次启动时，payload 还会在主屏“媒体”分类中添加 **PS5 AI 助手** 网页快捷方式（title ID `AIAG03010`）。只有 `/user/app/AIAG03010/sce_sys/` 下的 `param.json` 和 `icon0.png` 不存在时才写入，之后启动不会重复处理。快捷方式在浏览器中打开 `http://127.0.0.1:3010/`，仅在 payload 运行期间可用；重启主机后需重新发送 ELF。如需移除，在主屏删除该快捷方式即可。
 
 ### 构建 PS5 ELF
 
