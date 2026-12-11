@@ -18,7 +18,7 @@ The native port follows the build approach of [ps5-web-file-manager](https://git
    nc -q0 "$PS5_HOST" 9021 < ps5-ai-agent.elf
    ```
 
-3. A notification shows `PS5 AI Agent v0.2.0 / Open http://127.0.0.1:3010`. Open that address **in the PS5 web browser**.
+3. A notification shows `PS5 AI Agent v0.3.0 / Open http://127.0.0.1:3010`. Open that address **in the PS5 web browser**.
 
 The service listens only on the console's loopback address, so other devices on the LAN cannot reach it. The API accepts only requests whose `Host` is `127.0.0.1:3010` and whose `Origin` matches it. Sending the payload again stops the previous instance first. Profiles are stored under `/data/homebrew/ps5-ai-agent/providers/`.
 
@@ -165,7 +165,7 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
    nc -q0 "$PS5_HOST" 9021 < ps5-ai-agent.elf
    ```
 
-3. 主机通知显示 `PS5 AI Agent v0.2.0 / Open http://127.0.0.1:3010`，**在 PS5 浏览器中**打开该地址。
+3. 主机通知显示 `PS5 AI Agent v0.3.0 / Open http://127.0.0.1:3010`，**在 PS5 浏览器中**打开该地址。
 
 服务只监听主机回环地址，局域网其他设备无法访问；接口只接受 `Host` 为 `127.0.0.1:3010` 且 `Origin` 一致的请求。再次发送 payload 会先结束旧实例。配置保存在 `/data/homebrew/ps5-ai-agent/providers/`。
 

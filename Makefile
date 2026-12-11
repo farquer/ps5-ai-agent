@@ -1,4 +1,4 @@
-VERSION_TAG := v0.2.0
+VERSION_TAG := v0.3.0
 BIN         := dist/ps5-ai-agent.elf
 HOST_BIN    := dist/ps5-ai-agent-host
 PYTHON      ?= python3
