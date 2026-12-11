@@ -17,7 +17,8 @@ def check(name, ok):
         sys.exit(1)
 check("ELF magic", data[:4] == b"\x7fELF")
 check("64-bit little endian", data[4] == 2 and data[5] == 1)
-check("OS ABI FreeBSD (9)", data[7] == 9)
+# clang 18 emits ELFOSABI_NONE for the PS5 target, clang 20+ emits ELFOSABI_FREEBSD.
+check("OS ABI SYSV (0) or FreeBSD (9)", data[7] in (0, 9))
 etype, machine = struct.unpack_from("<HH", data, 16)
 check("type ET_DYN (PIE payload)", etype == 3)
 check("machine x86-64", machine == 62)

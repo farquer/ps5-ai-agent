@@ -81,7 +81,7 @@ export LLVM_CONFIG=$L/bin/llvm-config
 
 ### Artifact checks
 
-`make verify` (part of `make`) checks the ELF magic, 64-bit little endian, FreeBSD OS ABI, `ET_DYN` type, x86-64 machine, `PT_DYNAMIC` present and no `PT_INTERP`, the embedded UI, skills, CA bundle and provider hosts, absence of the desktop-only proxy code, and the `DT_NEEDED` entries `libkernel_web`, `libSceLibcInternal` and `libSceNet`. All imported symbols are resolved against SDK stubs at link time. `llvm-objdump` warns that the dynamic section is not `DT_NULL` terminated; the SDK's own `hello_world` sample shows the same warning. The link uses a content-based build ID, so two clean builds with the same toolchain produce byte-identical ELFs.
+`make verify` (part of `make`) checks the ELF magic, 64-bit little endian, OS ABI (clang 18 writes SYSV `0`, clang 20+ writes FreeBSD `9`, as the SDK's own samples do), `ET_DYN` type, x86-64 machine, `PT_DYNAMIC` present and no `PT_INTERP`, the embedded UI, skills, CA bundle and provider hosts, absence of the desktop-only proxy code, and the `DT_NEEDED` entries `libkernel_web`, `libSceLibcInternal` and `libSceNet`. All imported symbols are resolved against SDK stubs at link time. `llvm-objdump` warns that the dynamic section is not `DT_NULL` terminated; the SDK's own `hello_world` sample shows the same warning. The link uses a content-based build ID, so two clean builds with the same toolchain produce byte-identical ELFs.
 
 ## Desktop build and tests
 
@@ -191,7 +191,7 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
 
 ### 产物校验
 
-`make verify`（已包含在 `make` 中）检查：ELF 魔数、64 位小端、FreeBSD OS ABI、`ET_DYN` 类型、x86-64 架构、存在 `PT_DYNAMIC` 且无 `PT_INTERP`、内嵌网页/技能/CA 证书包/供应商地址、不含桌面专用代理代码，以及 `DT_NEEDED` 为 `libkernel_web`、`libSceLibcInternal`、`libSceNet`。所有导入符号在链接时由 SDK 存根解析。`llvm-objdump` 会提示动态段未以 `DT_NULL` 结尾，SDK 自带的 `hello_world` 样例同样如此。链接使用基于内容的 build ID，相同工具链两次清理构建得到逐字节相同的 ELF。
+`make verify`（已包含在 `make` 中）检查：ELF 魔数、64 位小端、OS ABI（clang 18 写入 SYSV `0`，clang 20+ 写入 FreeBSD `9`，与 SDK 官方样例一致）、`ET_DYN` 类型、x86-64 架构、存在 `PT_DYNAMIC` 且无 `PT_INTERP`、内嵌网页/技能/CA 证书包/供应商地址、不含桌面专用代理代码，以及 `DT_NEEDED` 为 `libkernel_web`、`libSceLibcInternal`、`libSceNet`。所有导入符号在链接时由 SDK 存根解析。`llvm-objdump` 会提示动态段未以 `DT_NULL` 结尾，SDK 自带的 `hello_world` 样例同样如此。链接使用基于内容的 build ID，相同工具链两次清理构建得到逐字节相同的 ELF。
 
 ### 桌面构建与测试
 
