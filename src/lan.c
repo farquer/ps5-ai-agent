@@ -1,5 +1,6 @@
 /* Optional, mutually authenticated TLS transport for the existing HTTP service. */
 #include <arpa/inet.h>
+#include <netinet/in.h>
 #include <errno.h>
 #include <poll.h>
 #include <pthread.h>
