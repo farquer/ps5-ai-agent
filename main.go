@@ -19,11 +19,15 @@ import (
 var assets embed.FS
 
 var endpoints = map[string]string{
-	"OpenAI / Codex": "https://api.openai.com/v1",
-	"Claude":         "https://api.anthropic.com/v1",
-	"Grok":           "https://api.x.ai/v1",
-	"DeepSeek":       "https://api.deepseek.com/v1",
-	"豆包 / Ark":       "https://ark.cn-beijing.volces.com/api/v3",
+	"OpenAI / Codex":   "https://api.openai.com/v1",
+	"Claude":           "https://api.anthropic.com/v1",
+	"Grok":             "https://api.x.ai/v1",
+	"DeepSeek":         "https://api.deepseek.com/v1",
+	"豆包 / Ark":         "https://ark.cn-beijing.volces.com/api/v3",
+	"OpenRouter":       "https://openrouter.ai/api/v1",
+	"Qwen / DashScope": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+	"Kimi":             "https://api.moonshot.ai/v1",
+	"Zhipu GLM":        "https://open.bigmodel.cn/api/paas/v4",
 }
 var client = http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 

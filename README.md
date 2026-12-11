@@ -2,119 +2,224 @@
 
 <img src="assets/icon.png" width="144" height="144" alt="AI agent robot beside a PS5 console">
 
-[ELF verification results / ELF 测试用例与结果](TEST-RESULTS.md)
+[简体中文](#简体中文) · [Latest release](https://github.com/farquer/ps5-ai-agent/releases/latest) · [Linux ELF test report](TEST-RESULTS.md)
 
-[简体中文](#简体中文)
+PS5 AI Agent is a bilingual AI file-editing assistant that runs **natively on a jailbroken PS5 as a payload ELF**. Open a UTF-8 text file in the PS5 web browser, ask a model to change it, compare the original with the proposal, and approve a separate download. API keys stay on the console; the browser only sees whether a key is configured.
 
-PS5 AI Agent is a bilingual file-editing assistant. Open a UTF-8 file, ask a model to change it, compare the original with the proposal, and approve a separate download. The current executable is a **Linux x86-64 ELF** with an embedded web UI. The PS5 13.60 native executable, home-screen entry, console settings integration and LAN pairing are outstanding.
+The native port follows the build approach of [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager): C sources compiled with the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), libmicrohttpd for HTTP and web assets embedded in the ELF. The provider layer follows [Netcatty](https://github.com/binaricat/Netcatty)'s AI integration: a provider catalog with fixed endpoints and a wire protocol per provider (OpenAI-compatible or Anthropic Messages), with keys held by the backend and never returned to the UI.
 
-## Build and run
+## Run on the PS5
 
-Requirements: Go 1.22 or newer, a modern browser, and Internet access for cloud model calls or release checks. The local editor works offline. The Go build uses the standard library and embeds the files under `web/`.
+1. Download `ps5-ai-agent.elf` from the [latest release](https://github.com/farquer/ps5-ai-agent/releases/latest) and check it against `ps5-ai-agent.elf.sha256`.
+2. Start an ELF loader on the PS5 (for example [elfldr](https://github.com/ps5-payload-dev/elfldr), port `9021`) and send the payload:
+
+   ```sh
+   export PS5_HOST=192.168.1.50   # your console's IP address
+   nc -q0 "$PS5_HOST" 9021 < ps5-ai-agent.elf
+   ```
+
+3. A notification shows `PS5 AI Agent v0.2.0 / Open http://127.0.0.1:3010`. Open that address **in the PS5 web browser**.
+
+The service listens only on the console's loopback address, so other devices on the LAN cannot reach it. The API accepts only requests whose `Host` is `127.0.0.1:3010` and whose `Origin` matches it. Sending the payload again stops the previous instance first. Profiles are stored under `/data/homebrew/ps5-ai-agent/providers/`.
+
+## Build the PS5 ELF
+
+The build runs on macOS or Linux (x86-64 or arm64).
+
+| Requirement | Notes |
+| --- | --- |
+| [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk/releases/latest) | Release `v0.50` was used. Unzip anywhere and set `PS5_PAYLOAD_SDK`. |
+| LLVM with `clang` and `ld.lld` | Version 18 or newer. The SDK finds the tools through `LLVM_CONFIG`. |
+| `make`, `bash`, `curl`, `python3`, `pkg-config`, `tar` | `pkg-config` is needed by the libmicrohttpd configure script. |
 
 ```sh
-go test -count=1 ./...
-mkdir -p dist
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/ps5-ai-agent-linux-amd64.elf .
-file dist/ps5-ai-agent-linux-amd64.elf
-sha256sum dist/ps5-ai-agent-linux-amd64.elf
-# Use a writable private project directory on Linux
-export PS5_AI_AGENT_DATA_DIR="$HOME/.local/share/ps5-ai-agent"
-./dist/ps5-ai-agent-linux-amd64.elf
+# 1. SDK
+curl -fLO https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip
+unzip -q ps5-payload-sdk.zip -d "$HOME/opt"
+export PS5_PAYLOAD_SDK="$HOME/opt/ps5-payload-sdk"
+
+# 2. LLVM: Debian/Ubuntu
+sudo apt-get install clang-18 lld-18 make curl python3 pkg-config
+#    or macOS
+brew install llvm@18 pkgconf
+export LLVM_CONFIG=/opt/homebrew/opt/llvm@18/bin/llvm-config
+
+# 3. Build, link and verify
+make
 ```
 
-Open **http://127.0.0.1:3010** on the same computer. Stop with Ctrl+C. The service binds to loopback. Use this exact address because the API checks both the request host and browser origin. For development on another desktop OS use `go run .`. Rebuild after changing embedded assets. Serving the HTML alone only enables the frontend features.
+`make` performs these steps:
 
-### Project data directory
+1. `scripts/deps.sh` downloads pinned sources into `.deps/cache` and rejects any file whose SHA-256 differs: Mbed TLS 3.6.8, libmicrohttpd 1.0.11, cJSON v1.7.19 and the Mozilla CA bundle dated 2026-12-03 (from curl.se).
+2. Mbed TLS and libmicrohttpd are cross-compiled as static libraries into `.deps/ps5`. The Mbed TLS changes are in `src/mbedtls_user_config.h`.
+3. `scripts/gen-assets.py` embeds `web/`, `skills/*/SKILL.md` and the CA bundle into `gen/assets.c`.
+4. The sources are compiled with `prospero-clang` (`-Os`, ThinLTO, `-Wall -Wextra -Werror`) and linked with `--gc-sections --strip-all`.
+5. `scripts/verify-elf.sh` checks the artifact and writes `dist/ps5-ai-agent.elf.sha256`.
 
-The default project root is `/data/homebrew/ps5-ai-agent/`. The Linux build accepts an absolute `PS5_AI_AGENT_DATA_DIR` override. Under **Models**, enter a key and model and select **Save key and model**. Each provider gets a private JSON file such as `providers/deepseek.json` below the root. Restarting the service with the same root restores the profile. Replace a key by saving again, or delete the profile with **Remove saved profile**.
+Output: `dist/ps5-ai-agent.elf` (about 790 KB).
 
-Files contain plaintext secrets protected by filesystem permissions (private directories 0700, files 0600). Saving uses a temporary file in the same directory and an atomic rename. Keep the root private to the service account. The UI receives only the saved model ID and configured status. Embedded web assets require no extraction. Browser downloads go to the user's chosen destination.
+<details>
+<summary>macOS without Homebrew LLVM: use the clang/lld bundled with Zig</summary>
 
-The build above targets Linux. This repository currently has no native PS5 toolchain target or verified PS5 build procedure. File Manager (reviewed at commit `24e878d`) compiles native C code. This application's HTTP server, HTTPS provider client and profile storage use the Go runtime. The installed Go toolchain lists no PS5 target. Run `go version -m dist/ps5-ai-agent-linux-amd64.elf` to inspect the embedded target metadata; the current artifact reports `GOOS=linux` and `GOARCH=amd64`.
+If `llvm@18` cannot be installed, the `ziglang` wheel on PyPI contains clang and lld 21. Create a directory of wrapper scripts and point `LLVM_CONFIG` at it. The v0.2.0 release asset was built this way.
 
-### Built-in PS5 skills and upgrade notes
+```sh
+python3 -m pip download --no-deps --only-binary=:all: --platform macosx_12_0_arm64 ziglang -d /tmp/zig
+mkdir -p ~/opt/zig && unzip -q /tmp/zig/ziglang-*.whl -d ~/opt/zig
+Z=~/opt/zig/ziglang/zig; L=~/opt/zig-llvm; mkdir -p $L/bin $L/lib/clang/21
+ln -sfn ~/opt/zig/ziglang/lib/include $L/lib/clang/21/include
+printf '#!/bin/sh\nexec %s clang -resource-dir %s "$@"\n' $Z $L/lib/clang/21 > $L/bin/clang
+for t in ld.lld:ld.lld llvm-ar:ar llvm-ranlib:ranlib llvm-objcopy:objcopy; do
+  printf '#!/bin/sh\nexec %s %s "$@"\n' $Z ${t#*:} > $L/bin/${t%%:*}; done
+printf '#!/bin/sh\ncase "$1" in --version) echo 21.1.0;; --bindir) echo %s;; *) exit 1;; esac\n' $L/bin > $L/bin/llvm-config
+chmod +x $L/bin/*
+export LLVM_CONFIG=$L/bin/llvm-config
+```
+</details>
 
-Select a text file, then choose **Localize app strings** or **Organize storage inventory**. Enter additional requirements if needed. Each built-in skill supplies instructions to the selected provider and uses the same send and export approvals. The inventory skill processes a supplied listing. Both skill definitions are maintained in this repository under `skills/`.
+### Artifact checks
 
-When upgrading, stop the old service. If the new root does not exist, rename the old project data directory from `/data/homebrew/ps5-ai` to `/data/homebrew/ps5-ai-agent` on the same filesystem to preserve private profiles and permissions. If both exist, select the intended existing directory explicitly with the data directory override. The legacy environment variable is also recognized.
+`make verify` (part of `make`) checks the ELF magic, 64-bit little endian, FreeBSD OS ABI, `ET_DYN` type, x86-64 machine, `PT_DYNAMIC` present and no `PT_INTERP`, the embedded UI, skills, CA bundle and provider hosts, absence of the desktop-only proxy code, and the `DT_NEEDED` entries `libkernel_web`, `libSceLibcInternal` and `libSceNet`. All imported symbols are resolved against SDK stubs at link time. `llvm-objdump` warns that the dynamic section is not `DT_NULL` terminated; the SDK's own `hello_world` sample shows the same warning. The link uses a content-based build ID, so two clean builds with the same toolchain produce byte-identical ELFs.
+
+## Desktop build and tests
+
+The same C sources build for the host so the payload can be tested without a console:
+
+```sh
+make host          # dist/ps5-ai-agent-host
+make test-host     # tests/verify_native.py
+```
+
+`tests/verify_native.py` starts the host binary with a temporary data directory, routes provider traffic through a local CONNECT proxy to an HTTPS fixture trusted through `SSL_CERT_FILE` (supported only in desktop builds), and runs 78 checks: static assets, origin, host and content-type rejection, input limits, header injection, all nine providers (models, edit and request shape), skill injection, chunked responses, provider errors, file permissions, restart persistence and rejection of an untrusted certificate. The Playwright suite in `tests/verify_elf.py` (64 cases, browser flow included) also passes against the host build of the C backend.
 
 ## Edit a file
 
-1. Open **Models**, select a provider and enter an API key. Refresh the model list or enter an exact model or deployment ID available to your account.
-2. Open **Assistant** and select a UTF-8 text file up to 1 MiB. For manual editing, change the proposed text directly.
-3. For an AI edit, describe the change. Check the displayed provider, model and filename. **Allow sending and generate draft** sends the original text and instruction through the local service to that provider. Cloud usage can incur charges.
-4. Review both texts. **Reject** cancels export. **Allow once and download** saves a copy with an `edited-` prefix. Your browser controls the download destination. To clear the selected file and its draft, use **Settings → Clear file and pending approval**.
+1. Open **Models**, select a provider and enter an API key. Refresh the model list or enter an exact model ID. Save the key and model to keep them on the console.
+2. Open **Assistant** and select a UTF-8 text file up to 1 MiB. You can edit the draft directly.
+3. For an AI edit, describe the change or choose a built-in skill (**Localize app strings** or **Organize storage inventory**). **Allow sending and generate draft** sends the text and instruction to the selected provider; usage may be charged.
+4. Compare both texts. **Reject** cancels; **Allow once and download** saves an `edited-` copy.
 
-## Providers, preferences and updates
+## Providers
 
-| Provider | Interface |
-| --- | --- |
-| OpenAI | OpenAI API key and a Chat Completions compatible model. Codex subscription login is unavailable. |
-| Claude | Anthropic Messages API. Truncated responses are rejected. |
-| Grok / DeepSeek | xAI or DeepSeek API key and a chat model ID. |
-| Doubao | Volcengine Ark Beijing API key and model or endpoint ID. Workbench subscription login is unavailable. |
-| Cursor / WorkBuddy | Listed as product preferences. Calling either product requires a future adapter. |
+| Provider | Endpoint | Protocol |
+| --- | --- | --- |
+| OpenAI / Codex | `api.openai.com/v1` | Chat Completions |
+| Claude | `api.anthropic.com/v1` | Anthropic Messages |
+| Grok | `api.x.ai/v1` | Chat Completions |
+| DeepSeek | `api.deepseek.com/v1` | Chat Completions |
+| 豆包 / Ark | `ark.cn-beijing.volces.com/api/v3` | Chat Completions |
+| OpenRouter | `openrouter.ai/api/v1` | Chat Completions |
+| Qwen / DashScope | `dashscope.aliyuncs.com/compatible-mode/v1` | Chat Completions |
+| Kimi | `api.moonshot.ai/v1` | Chat Completions |
+| Zhipu GLM | `open.bigmodel.cn/api/paas/v4` | Chat Completions |
 
-Model refresh queries the selected provider's models endpoint and displays the returned page. Account permissions and endpoint availability vary. Enter the ID manually when discovery is unavailable. Selecting a new default is explicit. Saved keys are read by the service for requests to fixed provider endpoints over HTTPS. Unsaved keys expire with the page session. Provider and model preferences, theme and language are stored in the browser. No shell or filesystem browsing API is exposed.
+Endpoints are fixed in `src/api.c`; the UI cannot supply a URL. TLS uses Mbed TLS with certificate verification required against the embedded Mozilla CA bundle. A live check with an invalid key returned the provider's own 401/400 for eight providers. `api.moonshot.ai` was unreachable from the test network (also with curl). Cursor and WorkBuddy remain preferences without an adapter.
 
-**Updates** queries the latest public GitHub release on demand. A private repository or absence of public releases may produce a 404. Installation, signing, rollback and automatic checks remain pending. Light, dark and system appearance, and English, Simplified Chinese and system language are available in Settings.
+## Storage and security
 
-## Verification
+- Profiles are plaintext JSON protected by permissions: directories `0700`, files `0600`, written to a temporary file and renamed atomically. Files with wider permissions are refused.
+- Keys must not contain CR/LF and are limited to 8192 bytes. Requests are limited to 8 MiB, documents to 1 MiB and provider responses to 8 MiB.
+- Mbed TLS entropy comes from the kernel's `KERN_ARND` sysctl, falling back to `/dev/urandom`; TLS initialisation fails if neither is available.
 
-Run `go test -v ./...` for offline adapter and origin checks. Tests use simulated provider responses. For a live check, enter your own key and model, refresh the list, then request a small edit and inspect the result. A successful model listing alone does not validate editing. If the app cannot start, check whether port 3010 is in use. For provider errors check the key, model access, billing and network.
+## Limitations
 
-## 简体中文
+- Not yet run on PS5 hardware. Cross-compilation, ELF structure and the host build of the same code are verified; console start-up, the notification, `/data` access, entropy and DNS on firmware 13.60 still need testing.
+- No home-screen launcher; open the URL in the PS5 browser.
+- No LAN access or pairing; the service is loopback-only by design.
 
-PS5 AI Agent 是双语文件编辑助手。选择 UTF-8 文件后，可以让模型生成修改建议，对照原文并批准下载副本。当前可执行产物是**内嵌网页的 Linux x86-64 ELF**。PS5 13.60 原生可执行文件、主屏幕入口、主机设置操作和局域网配对仍待实现。
+## Linux / Go build
 
-### 构建与启动
-
-需要 Go 1.22 或更新版本和现代浏览器。云模型与发行版查询需要联网，本地编辑可离线使用。项目只依赖 Go 标准库。使用上方英文段落中的构建命令生成 `dist/ps5-ai-agent-linux-amd64.elf`，在 x86-64 Linux 上运行。其他桌面系统可以在仓库根目录执行 `go run .`。修改网页后需要重新构建。
-
-在同一台电脑打开 **http://127.0.0.1:3010**。服务仅监听本机并验证浏览器来源，请使用该地址。按 Ctrl+C 停止。单独托管 HTML 只能使用前端功能。
-
-在仓库根目录执行以下命令，测试后构建并校验 Linux 产物：
+The original Go implementation (`main.go`, `storage.go`) remains for Linux and desktop development and shares the web UI. Requires Go 1.22 or newer.
 
 ```sh
 go test -count=1 ./...
-mkdir -p dist
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/ps5-ai-agent-linux-amd64.elf .
-file dist/ps5-ai-agent-linux-amd64.elf
-sha256sum dist/ps5-ai-agent-linux-amd64.elf
-export PS5_AI_AGENT_DATA_DIR="$HOME/.local/share/ps5-ai-agent"
-./dist/ps5-ai-agent-linux-amd64.elf
+PS5_AI_AGENT_DATA_DIR="$HOME/.local/share/ps5-ai-agent" ./dist/ps5-ai-agent-linux-amd64.elf
 ```
 
-### 项目数据目录
+The committed `dist/ps5-ai-agent-linux-amd64.elf` and [TEST-RESULTS.md](TEST-RESULTS.md) predate the four providers added in v0.2.0; rebuild to include them. Upgrading from `/data/homebrew/ps5-ai`: rename it to `/data/homebrew/ps5-ai-agent` on the same filesystem; `PS5_AI_DATA_DIR` is still read by desktop builds.
 
-默认根目录为 `/data/homebrew/ps5-ai-agent/`。桌面开发可通过绝对路径 `PS5_AI_AGENT_DATA_DIR` 指定可写目录。在「模型管理」填写供应商 Key 和模型，点击「保存密钥和模型」。各供应商独立存放，例如 `providers/deepseek.json`。使用同一根目录重启即可复用。再次保存可替换密钥，「移除已保存的配置」可删除对应文件。
+## Licenses
 
-配置文件以明文保存。新建的私有目录权限为 0700、文件为 0600，保存时在同目录写临时文件后原子替换。请让项目根目录只对服务账号可写。前端查询配置只返回模型 ID 和是否已配置。网页资源嵌入 ELF，无需释放到磁盘；用户主动导出的副本保存在浏览器选择的位置。
+Project code: MIT. The PS5 ELF statically links [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) (Apache-2.0), [libmicrohttpd](https://www.gnu.org/software/libmicrohttpd/) (LGPL-2.1+; this repository's sources and build scripts allow relinking), [cJSON](https://github.com/DaveGamble/cJSON) (MIT) and the [Mozilla CA bundle](https://curl.se/docs/caextract.html) (MPL-2.0), and is built with the ps5-payload-sdk (GPLv3+).
 
-上述构建步骤生成 Linux ELF。当前仓库尚无 PS5 原生构建目标或经验证的 PS5 构建流程。核对的 File Manager 版本为 `24e878d`，其构建目标是原生 C 程序。本项目的 HTTP 服务、HTTPS 供应商客户端和配置存储依赖 Go 运行时。当前 Go 工具链没有 PS5 目标。执行 `go version -m dist/ps5-ai-agent-linux-amd64.elf` 可查看构建元数据，现有产物显示 `GOOS=linux`、`GOARCH=amd64`。
+---
 
-### 内置 PS5 技能与升级
+## 简体中文
 
-选取文本文件后，可选择「本地化应用文本」或「整理存储清单」，也可填写补充要求。本地化技能保留配置键和占位符；存储清单技能整理用户提供的列表。两项技能均经过现有发送与导出审批流程，定义位于仓库的 `skills/` 目录。
+PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式原生运行在已破解的 PS5 上**。在 PS5 浏览器中打开 UTF-8 文本文件，让模型生成修改建议，对照原文后批准下载副本。API Key 保存在主机上，浏览器只能看到"是否已配置"。
 
-升级前先停止旧服务。若新目录尚不存在，在同一文件系统中将旧数据目录 `/data/homebrew/ps5-ai` 重命名为 `/data/homebrew/ps5-ai-agent`，即可保留原有配置及权限。如果两个目录均已存在，可通过数据目录环境变量指定要使用的目录。旧版环境变量仍可读取。
+原生移植沿用 [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) 的构建方式：用 [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) 编译 C 代码，HTTP 服务使用 libmicrohttpd，网页资源内嵌进 ELF。供应商层参考 [Netcatty](https://github.com/binaricat/Netcatty) 的 AI 集成：供应商目录中每家有固定地址和协议风格（OpenAI 兼容或 Anthropic Messages），Key 只由后端持有，不回传前端。
 
-### 配置模型与编辑文件
+### 在 PS5 上运行
 
-1. 在「模型管理」选择供应商并输入 API Key。从供应商刷新模型列表，或手填账号可用的模型或部署 ID。
-2. 在「主机助手」选择不超过 1 MiB 的 UTF-8 文件。可直接编辑草稿，也可输入修改要求。
-3. 核对显示的文件名、模型和供应商。点击「允许发送并生成草稿」后，本机服务将原文和编辑要求发往该供应商，可能产生 API 费用。
-4. 对照原文和建议。「拒绝」会取消导出；「允许一次并下载」会生成带有 `edited-` 前缀的副本，由浏览器选择下载位置。打开「设置 → 清除文件与待审批操作」可清除文件和草稿。
+1. 从[最新发行版](https://github.com/farquer/ps5-ai-agent/releases/latest)下载 `ps5-ai-agent.elf`，并用 `ps5-ai-agent.elf.sha256` 校验。
+2. 在 PS5 上启动 ELF 加载器（如 [elfldr](https://github.com/ps5-payload-dev/elfldr)，端口 `9021`），发送 payload：
 
-### 供应商、权限和更新
+   ```sh
+   export PS5_HOST=192.168.1.50   # 主机 IP
+   nc -q0 "$PS5_HOST" 9021 < ps5-ai-agent.elf
+   ```
 
-已编写 OpenAI Chat Completions、Claude Messages、xAI Grok、DeepSeek 和豆包火山方舟北京区的接口适配。需使用开发者 API Key 和对应模型 ID。Codex 和豆包工作台订阅登录尚未接入；Cursor 和 WorkBuddy 目前只可保存产品偏好。模型列表显示接口返回的一页，账号权限或接口限制可能影响查询，可手填 ID。默认模型由用户选择。
+3. 主机通知显示 `PS5 AI Agent v0.2.0 / Open http://127.0.0.1:3010`，**在 PS5 浏览器中**打开该地址。
 
-已保存的 Key 由服务端读取使用；未保存的 Key 在切换供应商或刷新页面后清除；本机服务通过 HTTPS 访问固定供应商地址。浏览器保存模型偏好、主题和语言。当前文件操作限于用户选择的文件与逐次批准的副本导出。支持浅色、深色、跟随系统及中英文切换。
+服务只监听主机回环地址，局域网其他设备无法访问；接口只接受 `Host` 为 `127.0.0.1:3010` 且 `Origin` 一致的请求。再次发送 payload 会先结束旧实例。配置保存在 `/data/homebrew/ps5-ai-agent/providers/`。
 
-「更新中心」手动查询 GitHub 最新公开发行版。私有仓库或尚无公开发行版时可能返回 404。自动检查、安装、签名和回滚尚未实现。
+### 构建 PS5 ELF
 
-### 验证与排查
+可在 macOS 或 Linux（x86-64 / arm64）上构建。
 
-运行 `go test -v ./...` 可离线验证供应商请求适配与来源检查。测试使用模拟响应。真实账号验证需要输入自己的 Key，刷新模型，然后实际请求一次小文件编辑并检查结果。启动失败时检查 3010 端口是否占用；调用失败时检查密钥、模型权限、计费和网络。
+| 依赖 | 说明 |
+| --- | --- |
+| [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk/releases/latest) | 本次使用 `v0.50`，解压到任意目录并设置 `PS5_PAYLOAD_SDK`。 |
+| 含 `clang` 和 `ld.lld` 的 LLVM | 18 或更新版本，SDK 通过 `LLVM_CONFIG` 查找。 |
+| `make`、`bash`、`curl`、`python3`、`pkg-config`、`tar` | libmicrohttpd 的 configure 需要 `pkg-config`。 |
+
+命令见上方英文部分的 *Build the PS5 ELF*。`make` 依次执行：
+
+1. `scripts/deps.sh` 下载固定版本源码到 `.deps/cache`，SHA-256 不符即中止：Mbed TLS 3.6.8、libmicrohttpd 1.0.11、cJSON v1.7.19、curl.se 提供的 2026-12-03 版 Mozilla CA 证书包。
+2. 交叉编译 Mbed TLS 与 libmicrohttpd 静态库到 `.deps/ps5`，Mbed TLS 的配置改动在 `src/mbedtls_user_config.h`。
+3. `scripts/gen-assets.py` 把 `web/`、`skills/*/SKILL.md` 和 CA 证书包生成为 `gen/assets.c`。
+4. 用 `prospero-clang` 编译（`-Os`、ThinLTO、`-Wall -Wextra -Werror`），链接时 `--gc-sections --strip-all`。
+5. `scripts/verify-elf.sh` 校验产物并生成 `dist/ps5-ai-agent.elf.sha256`。
+
+产物：`dist/ps5-ai-agent.elf`（约 790 KB）。macOS 无法安装 Homebrew `llvm@18` 时，可用 PyPI `ziglang` 包自带的 clang/lld 21，步骤见英文部分的折叠说明；v0.2.0 发行版即以此方式构建。
+
+### 产物校验
+
+`make verify`（已包含在 `make` 中）检查：ELF 魔数、64 位小端、FreeBSD OS ABI、`ET_DYN` 类型、x86-64 架构、存在 `PT_DYNAMIC` 且无 `PT_INTERP`、内嵌网页/技能/CA 证书包/供应商地址、不含桌面专用代理代码，以及 `DT_NEEDED` 为 `libkernel_web`、`libSceLibcInternal`、`libSceNet`。所有导入符号在链接时由 SDK 存根解析。`llvm-objdump` 会提示动态段未以 `DT_NULL` 结尾，SDK 自带的 `hello_world` 样例同样如此。链接使用基于内容的 build ID，相同工具链两次清理构建得到逐字节相同的 ELF。
+
+### 桌面构建与测试
+
+同一套 C 代码可编译为桌面版，无需主机即可测试：`make host` 生成 `dist/ps5-ai-agent-host`，`make test-host` 运行 `tests/verify_native.py`。测试通过本地 CONNECT 代理把供应商流量导向 HTTPS 测试服务（证书经 `SSL_CERT_FILE` 信任，仅桌面版支持），共 78 项：静态资源、来源/Host/内容类型拦截、输入上限、请求头注入、九家供应商的模型列表/编辑/请求结构、技能注入、分块响应、供应商错误、文件权限、重启后保留配置、拒绝不受信任证书。`tests/verify_elf.py` 的 64 项 Playwright 用例（含浏览器流程）对 C 后端桌面版同样全部通过。
+
+### 编辑文件
+
+1. 在「模型管理」选择供应商、填写 API Key，刷新模型列表或手填模型 ID；保存后 Key 和模型留在主机上。
+2. 在「主机助手」选择不超过 1 MiB 的 UTF-8 文本文件，可直接编辑草稿。
+3. 填写修改要求或选择内置技能（「本地化应用文本」「整理存储清单」）。点击「允许发送并生成草稿」后，原文和要求发往所选供应商，可能产生费用。
+4. 对照原文与草稿：「拒绝」取消，「允许一次并下载」保存带 `edited-` 前缀的副本。
+
+### 供应商
+
+支持 OpenAI / Codex、Claude、Grok、DeepSeek、豆包 / Ark，以及参考 Netcatty 新增的 OpenRouter、通义千问（DashScope）、Kimi、智谱 GLM，地址与协议见英文部分表格。地址固定在 `src/api.c`，前端无法指定 URL。TLS 使用 Mbed TLS，强制按内嵌 Mozilla 证书包校验。用无效 Key 实网测试时，8 家返回了供应商自身的 401/400；`api.moonshot.ai` 在测试网络中无法连接（curl 同样不通）。Cursor 和 WorkBuddy 仍只是偏好选项，没有适配器。
+
+### 存储与安全
+
+- 配置为明文 JSON，靠权限保护：目录 `0700`、文件 `0600`，先写临时文件再原子重命名；权限过宽的文件拒绝读取。
+- Key 不得含换行，最长 8192 字节；请求上限 8 MiB，文档 1 MiB，供应商响应 8 MiB。
+- Mbed TLS 熵源为内核 `KERN_ARND` sysctl，回退 `/dev/urandom`，两者都不可用时 TLS 初始化失败。
+
+### 已知限制
+
+- 尚未在 PS5 真机运行。已验证交叉编译、ELF 结构和同一代码的桌面版；13.60 固件上的启动、通知、`/data` 读写、熵源和 DNS 仍待实测。
+- 没有主屏幕入口，需在 PS5 浏览器中打开地址。
+- 不支持局域网访问或配对，服务按设计只监听回环地址。
+
+### Linux / Go 版本
+
+原 Go 实现（`main.go`、`storage.go`）保留用于 Linux 和桌面开发，与原生版共用网页。构建命令见英文部分 *Linux / Go build*。仓库中的 `dist/ps5-ai-agent-linux-amd64.elf` 和 [TEST-RESULTS.md](TEST-RESULTS.md) 早于 v0.2.0 新增的四家供应商，需重新构建才能包含。从 `/data/homebrew/ps5-ai` 升级时，在同一文件系统中将其重命名为 `/data/homebrew/ps5-ai-agent`。
+
+### 许可证
+
+项目代码为 MIT。PS5 ELF 静态链接 Mbed TLS（Apache-2.0）、libmicrohttpd（LGPL-2.1+，本仓库提供完整源码与构建脚本以便重新链接）、cJSON（MIT）和 Mozilla CA 证书包（MPL-2.0），并使用 ps5-payload-sdk（GPLv3+）构建。

@@ -1,0 +1,116 @@
+#include <stdlib.h>
+#include <string.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+
+#include <microhttpd.h>
+
+#include "agent.h"
+
+typedef struct request {
+  char *body;
+  size_t size;
+  int too_large;
+} request_t;
+
+static int
+is_api(const char *url) {
+  return !strncmp(url, "/api/profile/", 13) || !strcmp(url, "/api/edit") || !strcmp(url, "/api/models");
+}
+
+static enum MHD_Result
+send_response(struct MHD_Connection *conn, response_t *r) {
+  struct MHD_Response *resp;
+  enum MHD_Result ret;
+
+  if(r->static_body) {
+    resp = MHD_create_response_from_buffer(r->size, (void *)r->static_body, MHD_RESPMEM_PERSISTENT);
+  } else {
+    resp = MHD_create_response_from_buffer(r->size, r->body, MHD_RESPMEM_MUST_FREE);
+  }
+  if(!resp) {
+    free(r->body);
+    return MHD_NO;
+  }
+  if(r->type) MHD_add_response_header(resp, MHD_HTTP_HEADER_CONTENT_TYPE, r->type);
+  if(r->location) MHD_add_response_header(resp, MHD_HTTP_HEADER_LOCATION, r->location);
+  if(r->no_store) MHD_add_response_header(resp, MHD_HTTP_HEADER_CACHE_CONTROL, "no-store");
+  MHD_add_response_header(resp, "X-Content-Type-Options", "nosniff");
+  ret = MHD_queue_response(conn, r->status, resp);
+  MHD_destroy_response(resp);
+  return ret;
+}
+
+static enum MHD_Result
+on_request(void *cls, struct MHD_Connection *conn, const char *url, const char *method,
+           const char *version, const char *upload, size_t *upload_size, void **con_cls) {
+  request_t *req = *con_cls;
+  response_t r;
+
+  (void)cls;
+  (void)version;
+  if(!req) {
+    if(!(req = calloc(1, sizeof(*req)))) return MHD_NO;
+    *con_cls = req;
+    return MHD_YES;
+  }
+  if(*upload_size) {
+    if(req->too_large || *upload_size > REQUEST_MAX - req->size) {
+      req->too_large = 1;
+    } else {
+      char *grown = realloc(req->body, req->size + *upload_size + 1);
+      if(!grown) return MHD_NO;
+      req->body = grown;
+      memcpy(req->body + req->size, upload, *upload_size);
+      req->size += *upload_size;
+      req->body[req->size] = 0;
+    }
+    *upload_size = 0;
+    return MHD_YES;
+  }
+
+  memset(&r, 0, sizeof(r));
+  if(is_api(url)) {
+    api_handle(url, method, MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Host"),
+               MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Origin"),
+               MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Content-Type"),
+               req->body, req->too_large ? (size_t)REQUEST_MAX + 1 : req->size, &r);
+  } else if(!strcmp(method, "GET") || !strcmp(method, "HEAD")) {
+    static_handle(url, &r);
+  } else {
+    r.status = 405;
+  }
+  return send_response(conn, &r);
+}
+
+static void
+on_completed(void *cls, struct MHD_Connection *conn, void **con_cls, enum MHD_RequestTerminationCode toe) {
+  request_t *req = *con_cls;
+
+  (void)cls;
+  (void)conn;
+  (void)toe;
+  if(req) {
+    free(req->body);
+    free(req);
+  }
+  *con_cls = NULL;
+}
+
+int
+server_start(unsigned short port) {
+  struct sockaddr_in addr;
+
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(port);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  return MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_THREAD_PER_CONNECTION,
+                          port, NULL, NULL, &on_request, NULL,
+                          MHD_OPTION_SOCK_ADDR, (struct sockaddr *)&addr,
+                          MHD_OPTION_CONNECTION_LIMIT, (unsigned)16,
+                          MHD_OPTION_CONNECTION_TIMEOUT, (unsigned)90,
+                          MHD_OPTION_NOTIFY_COMPLETED, &on_completed, NULL,
+                          MHD_OPTION_END) ? 0 : -1;
+}

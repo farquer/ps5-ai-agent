@@ -24,7 +24,7 @@ const strings = {
 };
 const $ = id => document.getElementById(id);
 const pages = ['assistant','updates','models','settings'];
-const providers = ['OpenAI / Codex','Claude','Grok','DeepSeek','豆包 / Ark','Cursor','WorkBuddy'];
+const providers = ['OpenAI / Codex','Claude','Grok','DeepSeek','豆包 / Ark','OpenRouter','Qwen / DashScope','Kimi','Zhipu GLM','Cursor','WorkBuddy'];
 const pref = (key, fallback) => localStorage.getItem('ps5-ai-agent.' + key) ?? localStorage.getItem('ps5ai.' + key) ?? fallback;
 const save = (key, value) => localStorage.setItem('ps5-ai-agent.' + key, value);
 const color = matchMedia('(prefers-color-scheme: dark)');

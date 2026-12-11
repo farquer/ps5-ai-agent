@@ -10,7 +10,8 @@ import (
 
 const projectDir = "/data/homebrew/ps5-ai-agent"
 
-var profileFiles = map[string]string{"OpenAI / Codex": "openai.json", "Claude": "claude.json", "Grok": "grok.json", "DeepSeek": "deepseek.json", "豆包 / Ark": "ark.json"}
+var profileFiles = map[string]string{"OpenAI / Codex": "openai.json", "Claude": "claude.json", "Grok": "grok.json", "DeepSeek": "deepseek.json", "豆包 / Ark": "ark.json",
+	"OpenRouter": "openrouter.json", "Qwen / DashScope": "qwen.json", "Kimi": "kimi.json", "Zhipu GLM": "zhipu.json"}
 
 type profile struct {
 	Key   string `json:"key"`

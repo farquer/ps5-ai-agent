@@ -1,0 +1,74 @@
+VERSION_TAG := v0.2.0
+BIN         := dist/ps5-ai-agent.elf
+HOST_BIN    := dist/ps5-ai-agent-host
+PYTHON      ?= python3
+HOST_CC     ?= cc
+
+ifeq ($(filter host test-host fetch clean,$(MAKECMDGOALS)),)
+  ifndef PS5_PAYLOAD_SDK
+    $(error PS5_PAYLOAD_SDK is undefined)
+  endif
+  include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
+endif
+
+SRCS    := src/main.c src/server.c src/api.c src/https.c src/profile.c src/entropy.c src/platform.c \
+           gen/assets.c .deps/src/cJSON/cJSON.c
+HEADERS := $(wildcard src/*.h)
+ASSETS  := $(sort $(wildcard web/*)) $(wildcard skills/*/SKILL.md)
+ASSET_ENTRIES := $(foreach f,$(filter web/%,$(ASSETS)),/$(notdir $(f))=$(f)) \
+                 $(foreach f,$(filter skills/%,$(ASSETS)),$(f)=$(f)) cacert.pem=.deps/cache/cacert.pem
+
+CFLAGS_COMMON := -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections -std=gnu11 \
+                 -Isrc -I.deps/src/cJSON -DVERSION_TAG=\"$(VERSION_TAG)\" \
+                 -DMBEDTLS_USER_CONFIG_FILE='"mbedtls_user_config.h"'
+LIBS := -lmicrohttpd -lmbedtls -lmbedx509 -lmbedcrypto -lpthread
+
+PS5_OBJS  := $(patsubst %.c,.build/ps5/%.o,$(SRCS))
+HOST_OBJS := $(patsubst %.c,.build/host/%.o,$(SRCS))
+
+.PHONY: all host fetch verify test-host clean
+
+all: $(BIN) verify
+
+host: $(HOST_BIN)
+
+fetch:
+	./scripts/deps.sh fetch
+
+.deps/cache/cacert.pem .deps/src/cJSON/cJSON.c:
+	./scripts/deps.sh fetch
+
+.deps/ps5/.stamp: scripts/deps.sh src/mbedtls_user_config.h
+	./scripts/deps.sh ps5
+
+.deps/host/.stamp: scripts/deps.sh src/mbedtls_user_config.h
+	./scripts/deps.sh host
+
+gen/assets.c: scripts/gen-assets.py $(ASSETS) .deps/cache/cacert.pem
+	$(PYTHON) scripts/gen-assets.py --out $@ $(ASSET_ENTRIES)
+
+.build/ps5/%.o: %.c $(HEADERS) .deps/ps5/.stamp
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_COMMON) -flto=thin -fno-asynchronous-unwind-tables -fno-unwind-tables \
+	  -Wno-unknown-warning-option -Wno-unreachable-code-generic-assoc -I.deps/ps5/include -c -o $@ $<
+
+.build/host/%.o: %.c $(HEADERS) .deps/host/.stamp
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(CFLAGS_COMMON) -I.deps/host/include -c -o $@ $<
+
+$(BIN): $(PS5_OBJS)
+	@mkdir -p dist
+	$(CC) -flto=thin -Wl,--gc-sections -Wl,--strip-all -Wl,--build-id=md5 -o $@ $^ -L.deps/ps5/lib $(LIBS)
+
+$(HOST_BIN): $(HOST_OBJS)
+	@mkdir -p dist
+	$(HOST_CC) -o $@ $^ -L.deps/host/lib $(LIBS)
+
+verify: $(BIN)
+	./scripts/verify-elf.sh $(BIN)
+
+test-host: $(HOST_BIN)
+	$(PYTHON) tests/verify_native.py
+
+clean:
+	rm -rf .build gen $(BIN) $(BIN).sha256 $(HOST_BIN)
