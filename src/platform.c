@@ -1,4 +1,7 @@
 #include <signal.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <sys/stat.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,10 +10,52 @@
 
 #include "agent.h"
 
+static FILE *startup_file;
+
+int
+startup_log_open(void) {
+  int dir = agent_open_root();
+  if(dir < 0) { perror("startup log directory"); return -1; }
+  /* Publish only after the new log contains an identifiable first line. */
+  char tmp[64];
+  long pid = (long)getpid();
+  int fd = -1;
+  for(int attempt = 0; attempt < 16; attempt++) {
+    snprintf(tmp, sizeof(tmp), ".startup-%ld-%d", pid, attempt);
+    fd = openat(dir, tmp, O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY, 0600);
+    if(fd >= 0 || errno != EEXIST) break;
+  }
+  if(fd < 0) { perror("create startup.log"); close(dir); return -1; }
+  FILE *stream = fdopen(fd, "w");
+  if(!stream || fprintf(stream, AGENT_NAME " " VERSION_TAG " (PID %ld)\n", pid) < 0 ||
+     fflush(stream) || renameat(dir, tmp, dir, "startup.log")) {
+    perror("publish startup.log");
+    if(stream) fclose(stream);
+    else close(fd);
+    unlinkat(dir, tmp, 0);
+    close(dir);
+    return -1;
+  }
+  startup_file = stream;
+  close(dir);
+  return 0;
+}
+
+void
+startup_log(const char *fmt, ...) {
+  char msg[512];
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(msg, sizeof(msg), fmt, args);
+  va_end(args);
+  if(startup_file && (fprintf(startup_file, "%s\n", msg) < 0 || fflush(startup_file)))
+    perror("write startup.log");
+  puts(msg);
+  fflush(stdout);
+}
+
 #ifdef __PROSPERO__
-#include <errno.h>
 #include <stdint.h>
-#include <sys/stat.h>
 #include <sys/syscall.h>
 
 #include <ps5/kernel.h>
@@ -45,7 +90,7 @@ find_instance(void) {
     pid_t pid;
     memcpy(&structsize, p, sizeof(structsize));
     memcpy(&pid, p + KP_PID_OFFSET, sizeof(pid));
-    if(structsize < KP_TDNAME_OFFSET + KP_TDNAME_SIZE) break;
+    if(structsize < KP_TDNAME_OFFSET + KP_TDNAME_SIZE || (size_t)structsize > (size_t)(buf + size - p)) break;
     if(pid != self && !strncmp(p + KP_TDNAME_OFFSET, PROCESS_NAME, KP_TDNAME_SIZE)) found = pid;
     p += structsize;
   }
@@ -68,76 +113,45 @@ install_title(void) {
   return sceAppInstUtilAppInstallAll(0);
 }
 
-/* Write an embedded asset unless the file already exists, preserving user edits. */
-static int
-install_file(const char *path, const char *asset) {
-  const asset_t *a = asset_find(asset);
-  struct stat st;
-  FILE *f;
-  int err;
-
-  if(!stat(path, &st)) return 0;
-  if(errno != ENOENT || !a || !(f = fopen(path, "wb"))) return -1;
-  err = fwrite(a->data, 1, a->size, f) != a->size;
-  return fclose(f) || err ? -1 : 0;
-}
 #endif
 
 int
 platform_install_launcher(void) {
 #ifdef __PROSPERO__
-  struct stat st;
-  int err;
-
-  if(!stat(LAUNCHER_DIR "/sce_sys/param.json", &st) && !stat(LAUNCHER_DIR "/sce_sys/icon0.png", &st)) return 0;
-  if((err = sceAppInstUtilInitialize())) {
-    printf("sceAppInstUtilInitialize: 0x%08X\n", err);
-    return -1;
-  }
-  if((mkdir("/user/app", 0700) && errno != EEXIST) || (mkdir(LAUNCHER_DIR, 0755) && errno != EEXIST) ||
-     (mkdir(LAUNCHER_DIR "/sce_sys", 0755) && errno != EEXIST) ||
-     install_file(LAUNCHER_DIR "/sce_sys/param.json", "launcher/param.json") ||
-     install_file(LAUNCHER_DIR "/sce_sys/icon0.png", "launcher/icon0.png")) {
-    perror("install launcher");
-    return -1;
-  }
-  if((err = install_title())) {
-    printf("install launcher title: 0x%08X\n", err);
-    return -1;
-  }
-#endif
+  return launcher_install(LAUNCHER_DIR, sceAppInstUtilInitialize, install_title);
+#else
   return 0;
+#endif
 }
 
 void
 platform_init(void) {
 #ifdef __PROSPERO__
-  pid_t pid;
+  pid_t pid, previous = 0;
 
   syscall(SYS_thr_set_name, -1, PROCESS_NAME);
   while((pid = find_instance()) > 0) {
-    if(kill(pid, SIGKILL)) break;
+    if(pid == previous || kill(pid, SIGKILL)) { startup_log("Previous instance still present"); break; }
+    previous = pid;
     sleep(1);
   }
 #endif
-  signal(SIGPIPE, SIG_IGN);
 }
 
 void
 platform_notify(const char *fmt, ...) {
   va_list args;
+  char message[512];
+  va_start(args, fmt);
+  vsnprintf(message, sizeof(message), fmt, args);
+  va_end(args);
+  startup_log("%s", message);
 #ifdef __PROSPERO__
   notify_request_t req;
 
   memset(&req, 0, sizeof(req));
-  va_start(args, fmt);
-  vsnprintf(req.message, sizeof(req.message), fmt, args);
-  va_end(args);
-  sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+  snprintf(req.message, sizeof(req.message), "%s", message);
+  int err = sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+  if(err) startup_log("System notification failed: 0x%08X", (unsigned)err);
 #endif
-  va_start(args, fmt);
-  vprintf(fmt, args);
-  va_end(args);
-  putchar('\n');
-  fflush(stdout);
 }

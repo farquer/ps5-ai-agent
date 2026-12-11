@@ -1,0 +1,194 @@
+"""Exercise the default HTTP LAN entry with fresh, unpaired mobile browsers.
+
+Run after make host on a machine with an RFC1918 interface and free port 3010.
+The phone connections are plain HTTP. Only the local mock provider uses TLS.
+"""
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+import verify_native as native
+
+
+SAMPLE = "workspace/agent-sample.ini"
+ORIGINAL = "title=Start\nlanguage=en\n"
+EDITED = "title=开始 {player}"
+
+
+@contextmanager
+def running_host(tmp, data, cert):
+    proc = native.start(tmp, data, cert)
+    try:
+        for _ in range(100):
+            assert proc.poll() is None, "Host exited during startup"
+            code, body, _ = native.api("/api/status", method="GET", body=b"")
+            assert code == 200
+            status = json.loads(body)
+            if status["local"] == status["lan"] == "ready":
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError(status)
+        assert status["lanMode"] == "direct", status
+        origin = status["lanUrl"]
+        ip = ipaddress.IPv4Address(urlsplit(origin).hostname)
+        assert origin == f"http://{ip}:3010"
+        assert any(ip in ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+        # Confirm local ownership before navigating to the reported address.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind((str(ip), 0))
+        yield origin
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+
+
+@contextmanager
+def phone(browser, origin):
+    page = browser.new_page(locale="zh-CN", viewport={"width": 390, "height": 844},
+                            is_mobile=True, has_touch=True)
+    page.set_default_timeout(8000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script("""
+        for (const key of ['localStorage', 'sessionStorage']) {
+          Object.defineProperty(window, key, {get() { throw Error("Storage disabled"); }});
+        }
+    """)
+
+    def guard(route):
+        request = route.request
+        if not request.url.startswith(origin + "/"):
+            errors.append("Unexpected external request")
+            return route.abort()
+        if {"authorization", "cookie"} & request.all_headers().keys():
+            errors.append("Unexpected LAN credentials")
+            return route.abort()
+        route.continue_()
+
+    page.route("**/*", guard)
+    try:
+        with page.expect_response(origin + "/api/status") as health:
+            response = page.goto(origin + "/")
+        assert response.status == 200 and response.request.redirected_from is None
+        assert "www-authenticate" not in response.headers and page.url == origin + "/"
+        assert response.headers["x-ps5-ai-agent"] == (native.ROOT / "VERSION").read_text().strip()
+        status = health.value.json()
+        assert status["service"] == "ps5-ai-agent" and status["consoleTools"]
+        assert (status["lan"], status["lanMode"], status["lanUrl"]) == ("ready", "direct", origin)
+        expect(page.locator("#device")).to_contain_text("已连接")
+        expect(page.locator("#consoleTools")).to_be_visible()
+        expect(page.locator('input[type="password"]:visible')).to_have_count(0)
+        page.get_by_role("button", name="设置", exact=True).click()
+        expect(page.locator("#lanState")).to_have_text(origin)
+        expect(page.locator("#lanHelp")).to_contain_text(re.compile(r"HTTP(?!S)", re.I))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.get_by_role("button", name="模型管理", exact=True).click()
+        expect(page.locator('#provider option[value="WorkBuddy"]')).to_be_disabled()
+        page.locator("#provider").select_option("Claude")
+        yield page
+        assert not page.context.cookies()
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def check_saved_profile(page):
+    expect(page.locator("#profileStatus")).to_have_text("服务端已保存密钥")
+    expect(page.locator("#model")).to_have_value("fixture-model")
+    expect(page.locator("#key")).to_have_value("")
+    with page.expect_response("**/api/models") as models:
+        page.locator("#sync").click()
+    assert models.value.status == 200 and not models.value.request.post_data_json.get("key")
+    expect(page.locator('#catalogList option[value="fixture-model"]')).to_have_count(1)
+    assert native.calls[-1][:3] == ("api.anthropic.com", "GET", "/v1/models")
+    page.get_by_role("button", name="主机助手", exact=True).click()
+    page.locator("#refreshTools").click()
+    expect(page.locator("#snapshot")).to_be_visible()
+
+
+def exercise(browser, tmp, cert):
+    data = tmp / "data"
+    sample = data / SAMPLE
+    with running_host(tmp, data, cert) as origin:
+        with phone(browser, origin) as page:
+            expect(page.locator("#profileStatus")).to_have_text("尚无已保存的密钥")
+            page.locator("#model").fill("fixture-model")
+            page.locator("#key").fill(native.KEY)
+            with page.expect_response("**/api/profile/save") as saved:
+                page.locator("#saveProfile").click()
+            assert saved.value.status == 200 and native.KEY not in saved.value.text()
+            expect(page.locator("#profileStatus")).to_have_text("服务端已保存密钥")
+            expect(page.locator("#key")).to_have_value("")
+            assert not native.calls
+        print("PASS fresh mobile HTTP, no credentials, direct LAN status, disabled WorkBuddy and model save")
+
+        with phone(browser, origin) as page:
+            check_saved_profile(page)
+            page.locator("#createSample").click()
+            expect(page.locator("#proposal")).to_have_value(ORIGINAL)
+            page.locator("#instruction").fill("翻译标题")
+            with page.expect_response("**/api/edit") as draft:
+                page.locator("#generate").click()
+            assert draft.value.status == 200 and not draft.value.request.post_data_json.get("key")
+            assert native.calls[-1][:3] == ("api.anthropic.com", "POST", "/v1/messages")
+            expect(page.locator("#approval")).to_be_visible()
+            expect(page.locator("#approvalTarget")).to_have_text(SAMPLE)
+            expect(page.locator("#after")).to_have_text(EDITED)
+            assert sample.read_bytes() == ORIGINAL.encode()
+            page.locator("#allow").click()
+            expect(page.locator("#notice")).to_contain_text("已回读")
+            assert sample.read_bytes() == EDITED.encode()
+        print("PASS second unpaired browser reuses saved key, creates sample, generates and approves a verified edit")
+
+    with running_host(tmp, data, cert) as restarted:
+        assert restarted == origin
+        with phone(browser, restarted) as page:
+            check_saved_profile(page)
+            page.locator("#consoleFiles").select_option(SAMPLE)
+            page.locator("#openConsole").click()
+            expect(page.locator("#proposal")).to_have_value(EDITED)
+            page.locator("#restore").click()
+            expect(page.locator("#approvalTarget")).to_have_text(SAMPLE)
+            expect(page.locator("#after")).to_have_text(ORIGINAL)
+            assert sample.read_bytes() == EDITED.encode()
+            page.locator("#allow").click()
+            expect(page.locator("#notice")).to_contain_text("恢复完成")
+            assert sample.read_bytes() == ORIGINAL.encode()
+        print("PASS direct HTTP after process restart, provider credentials persisted, backup restored from disk")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        tmp = Path(work)
+        cert, key = tmp / "provider.pem", tmp / "provider.key"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                        "-subj", "/CN=fixture", "-addext", "subjectAltName=DNS:api.anthropic.com",
+                        "-keyout", key, "-out", cert], check=True, capture_output=True)
+        with ThreadingHTTPServer(("127.0.0.1", 0), native.Proxy) as proxy:
+            native.PROXY = proxy
+            proxy.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            proxy.tls.load_cert_chain(cert, key)
+            threading.Thread(target=proxy.serve_forever, daemon=True).start()
+            try:
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM", "/usr/bin/chromium"),
+                                                 args=["--no-proxy-server"])
+                    try:
+                        exercise(browser, tmp, cert)
+                    finally:
+                        browser.close()
+            finally:
+                proxy.shutdown()

@@ -21,7 +21,7 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18 lld-18 llvm-18 pkg-config
+          sudo apt-get install -y clang-18 lld-18 llvm-18 pkg-config iproute2
 
       - name: Install ps5-payload-sdk v0.50
         run: |
@@ -35,6 +35,7 @@ jobs:
       - name: Desktop regression tests
         run: |
           make test-host
+          python3 tests/verify_direct_lan.py
           python3 tests/verify_lan.py
 
       - name: Upload workflow artifact
@@ -52,4 +53,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/ps5-ai-agent.elf dist/ps5-ai-agent.elf.sha256 \
             --title "PS5 AI Agent $GITHUB_REF_NAME" \
-            --notes "Paired LAN browsers and the local console UI now share port 3010 on separate interfaces. The UI reports the responding backend and version. See the bilingual README for certificate pairing and verification. Tested on the desktop build; PS5 hardware validation is pending."
+            --notes "Open http://<PS5-IP>:3010/ directly from the same subnet. No password, certificate or pairing required. Use a trusted network only. Devices on that subnet can use saved model credits and approve file changes. See the bilingual README for setup and testing. PS5 hardware validation is pending."

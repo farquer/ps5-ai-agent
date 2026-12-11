@@ -9,12 +9,18 @@
 #include "cJSON.h"
 #include "agent.h"
 
-int
-profile_path(const provider_t *p, char *out, size_t size) {
+const char *
+agent_data_dir(void) {
   const char *root = getenv("PS5_AI_AGENT_DATA_DIR");
 
   if(!root || !*root) root = getenv("PS5_AI_DATA_DIR");
   if(!root || !*root) root = AGENT_DATA_DIR;
+  return root;
+}
+
+int
+profile_path(const provider_t *p, char *out, size_t size) {
+  const char *root = agent_data_dir();
   if(root[0] != '/') return -1;
   if((size_t)snprintf(out, size, "%s/providers/%s", root, p->profile) >= size) return -1;
   return 0;

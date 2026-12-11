@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <netdb.h>
 #include <stdio.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -25,13 +26,28 @@ static mbedtls_x509_crt g_ca;
 static mbedtls_entropy_context g_entropy;
 static mbedtls_ctr_drbg_context g_drbg;
 
+static pthread_once_t crypto_once = PTHREAD_ONCE_INIT;
+static pthread_once_t provider_once = PTHREAD_ONCE_INIT;
+static int crypto_status = -1, provider_status = -1;
+
+static void
+init_crypto(void) {
+  if(psa_crypto_init() == PSA_SUCCESS) crypto_status = 0;
+}
+
 int
+crypto_ready(void) {
+  pthread_once(&crypto_once, init_crypto);
+  return crypto_status;
+}
+
+static int
 https_init(void) {
   static const unsigned char pers[] = "ps5-ai-agent";
   const asset_t *bundle = asset_find("cacert.pem");
   int ret;
 
-  if(psa_crypto_init() != PSA_SUCCESS) return -1;
+  if(crypto_ready()) return -1;
   mbedtls_x509_crt_init(&g_ca);
   mbedtls_entropy_init(&g_entropy);
   mbedtls_ctr_drbg_init(&g_drbg);
@@ -44,6 +60,12 @@ https_init(void) {
 #endif
   ret = bundle ? mbedtls_x509_crt_parse(&g_ca, bundle->data, bundle->size + 1) : -1;
   return ret < 0 || !g_ca.version ? -1 : 0;
+}
+
+static void
+init_provider(void) {
+  provider_status = https_init();
+  if(provider_status) startup_log("Provider TLS initialisation failed");
 }
 
 static int
@@ -234,6 +256,8 @@ https_request(const char *host, const char *method, const char *path,
   int fd = -1, ret = -1, n;
 
   memset(out, 0, sizeof(*out));
+  pthread_once(&provider_once, init_provider);
+  if(provider_status) return -1;
   mbedtls_ssl_init(&ssl);
   mbedtls_ssl_config_init(&conf);
   if(mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT)) goto done;

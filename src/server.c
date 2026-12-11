@@ -8,6 +8,7 @@
 #include <microhttpd.h>
 
 #include "agent.h"
+#include "lan_network.h"
 
 typedef struct request {
   char *body;
@@ -17,7 +18,7 @@ typedef struct request {
 
 static int
 is_api(const char *url) {
-  return !strncmp(url, "/api/profile/", 13) || !strcmp(url, "/api/edit") || !strcmp(url, "/api/models");
+  return !strcmp(url, "/api/workbuddy/config") || !strncmp(url, "/api/console/", 13) || !strncmp(url, "/api/profile/", 13) || !strcmp(url, "/api/edit") || !strcmp(url, "/api/models");
 }
 
 static enum MHD_Result
@@ -37,6 +38,9 @@ send_response(struct MHD_Connection *conn, response_t *r) {
   if(r->type) MHD_add_response_header(resp, MHD_HTTP_HEADER_CONTENT_TYPE, r->type);
   if(r->location) MHD_add_response_header(resp, MHD_HTTP_HEADER_LOCATION, r->location);
   if(r->no_store) MHD_add_response_header(resp, MHD_HTTP_HEADER_CACHE_CONTROL, "no-store");
+  MHD_add_response_header(resp, "Referrer-Policy", "no-referrer");
+  MHD_add_response_header(resp, "X-Frame-Options", "DENY");
+  MHD_add_response_header(resp, "X-PS5-AI-Agent", VERSION_TAG);
   MHD_add_response_header(resp, "X-Content-Type-Options", "nosniff");
   ret = MHD_queue_response(conn, r->status, resp);
   MHD_destroy_response(resp);
@@ -72,26 +76,37 @@ on_request(void *cls, struct MHD_Connection *conn, const char *url, const char *
   }
 
   memset(&r, 0, sizeof(r));
-  if(!strcmp(url, "/api/status") && !strcmp(method, "GET")) {
+  const char *host = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Host");
+  /* The plain LAN UI must only load under its own numeric IP and port. */
+  if(!strncmp(origin, "http://", 7) && strcmp(origin, "http://" AGENT_HOST ":" AGENT_PORT_STR) &&
+     (!host || strcmp(host, origin+7))) {
+    r.status = 403;
+    r.no_store = 1;
+  } else if(!strcmp(url, "/api/status") && !strcmp(method, "GET")) {
+    lan_info_t lan = lan_info();
 #ifdef __PROSPERO__
     const char *platform = "PS5";
 #else
     const char *platform = "Desktop C";
 #endif
     r.body = NULL;
-    int count = asprintf(&r.body, "{\"platform\":\"%s\",\"version\":\"" VERSION_TAG "\"}", platform);
+    int count = asprintf(&r.body,
+        "{\"service\":\"ps5-ai-agent\",\"consoleTools\":true,\"platform\":\"%s\","
+        "\"version\":\"" VERSION_TAG "\",\"local\":\"%s\",\"lan\":\"%s\",\"lanMode\":\"%s\",\"lanUrl\":\"%s\",\"shortcut\":\"%s\"}",
+        platform, local_status(), lan.status, lan.mode, lan.url, shortcut_status());
     if(count < 0) return MHD_NO;
     r.size = (size_t)count;
     r.status = 200;
     r.no_store = 1;
     r.type = "application/json";
   } else if(is_api(url)) {
-    api_handle(url, method, MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Host"),
+    api_handle(url, method, host,
                MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Origin"),
                origin, MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Content-Type"),
                req->body, req->too_large ? (size_t)REQUEST_MAX + 1 : req->size, &r);
   } else if(!strcmp(method, "GET") || !strcmp(method, "HEAD")) {
     static_handle(url, &r);
+    r.no_store = 1;
   } else {
     r.status = 405;
   }
@@ -112,21 +127,36 @@ on_completed(void *cls, struct MHD_Connection *conn, void **con_cls, enum MHD_Re
   *con_cls = NULL;
 }
 
-int
-server_start(unsigned short port) {
-  struct sockaddr_in addr;
+static enum MHD_Result
+accept_lan(void *cls, const struct sockaddr *peer, socklen_t size) {
+  return lan_same_network(cls, peer, size) ? MHD_YES : MHD_NO;
+}
 
-  memset(&addr, 0, sizeof(addr));
+static struct MHD_Daemon *
+bind_http(unsigned short port, uint32_t ip, const char *origin, const struct lan_network *network) {
+  struct sockaddr_in addr = {0};
+#if defined(__PROSPERO__) || defined(__APPLE__) || defined(__FreeBSD__)
+  addr.sin_len = sizeof(addr);
+#endif
   addr.sin_family = AF_INET;
   addr.sin_port = htons(port);
-  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_addr.s_addr = htonl(ip);
   return MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_THREAD_PER_CONNECTION,
-                          port, NULL, NULL, &on_request, "http://" AGENT_HOST ":" AGENT_PORT_STR,
-                          MHD_OPTION_SOCK_ADDR, (struct sockaddr *)&addr,
+                          port, network ? accept_lan : NULL, (void *)network, &on_request, (void *)origin,
+                          MHD_OPTION_SOCK_ADDR_LEN, (socklen_t)sizeof(addr), (const struct sockaddr *)&addr,
                           MHD_OPTION_CONNECTION_LIMIT, (unsigned)16,
                           MHD_OPTION_CONNECTION_TIMEOUT, (unsigned)90,
-                          MHD_OPTION_NOTIFY_COMPLETED, &on_completed, NULL,
-                          MHD_OPTION_END) ? 0 : -1;
+                          MHD_OPTION_NOTIFY_COMPLETED, &on_completed, NULL, MHD_OPTION_END);
+}
+
+int
+server_start(unsigned short port) {
+  return bind_http(port, INADDR_LOOPBACK, "http://" AGENT_HOST ":" AGENT_PORT_STR, NULL) ? 0 : -1;
+}
+
+struct MHD_Daemon *
+server_for_lan(const char *origin, const struct lan_network *network) {
+  return bind_http(AGENT_PORT, network->ip, origin, network);
 }
 
 /* Only authenticated TLS streams are passed to this HTTP parser. */

@@ -4,14 +4,14 @@ HOST_BIN    := dist/ps5-ai-agent-host
 PYTHON      ?= python3
 HOST_CC     ?= cc
 
-ifeq ($(filter host test-host fetch clean,$(MAKECMDGOALS)),)
+ifeq ($(filter host test-host test-integration fetch clean,$(MAKECMDGOALS)),)
   ifndef PS5_PAYLOAD_SDK
     $(error PS5_PAYLOAD_SDK is undefined)
   endif
   include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 endif
 
-SRCS    := src/main.c src/server.c src/lan.c src/api.c src/https.c src/profile.c src/entropy.c src/platform.c \
+SRCS    := src/main.c src/server.c src/lan.c src/lan_network.c src/api.c src/https.c src/profile.c src/entropy.c src/platform.c src/launcher.c src/console.c src/telemetry.c \
            gen/assets.c .deps/src/cJSON/cJSON.c
 HEADERS := $(wildcard src/*.h) VERSION
 ASSETS  := $(sort $(wildcard web/*)) $(wildcard skills/*/SKILL.md) launcher/param.json launcher/icon0.png
@@ -26,7 +26,7 @@ LIBS := -lmicrohttpd -lmbedtls -lmbedx509 -lmbedcrypto -lpthread
 PS5_OBJS  := $(patsubst %.c,.build/ps5/%.o,$(SRCS))
 HOST_OBJS := $(patsubst %.c,.build/host/%.o,$(SRCS))
 
-.PHONY: all host fetch verify test-host clean
+.PHONY: all host fetch verify test-host test-integration clean
 
 all: $(BIN) verify
 
@@ -69,6 +69,19 @@ verify: $(BIN)
 
 test-host: $(HOST_BIN)
 	$(PYTHON) tests/verify_native.py
+	$(PYTHON) tests/verify_startup.py
+
+# Each suite owns port 3010 in turn. Keep browser sessions independent.
+test-integration: test-host
+	$(PYTHON) tests/verify_telemetry.py
+	$(PYTHON) tests/verify_direct_lan.py
+	$(PYTHON) tests/verify_direct_ui.py
+	$(PYTHON) tests/verify_lan.py
+	node tests/workbuddy.test.cjs
+	$(PYTHON) tests/verify_workbuddy.py
+	$(PYTHON) tests/verify_first_run.py
+	$(PYTHON) tests/verify_console_ui.py
+	$(PYTHON) tests/verify_device_flow.py
 
 clean:
 	rm -rf .build gen $(BIN) $(BIN).sha256 $(HOST_BIN)

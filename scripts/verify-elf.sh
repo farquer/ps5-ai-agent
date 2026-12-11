@@ -8,8 +8,9 @@ fail() { echo "FAIL $*" >&2; exit 1; }
 pass() { echo "PASS $*"; }
 
 [[ -s "${elf}" ]] || fail "missing ${elf}"
-python3 - "${elf}" <<'PY' || exit 1
-import struct, sys
+python3 - "${elf}" "$(dirname "$0")/.." <<'PY' || exit 1
+import hashlib, json, struct, sys, zlib
+from pathlib import Path
 data = open(sys.argv[1], "rb").read()
 def check(name, ok):
     print(("PASS " if ok else "FAIL ") + name)
@@ -28,10 +29,55 @@ types = [struct.unpack_from("<I", data, phoff + i * phentsize)[0] for i in range
 check("has PT_DYNAMIC", 2 in types)
 check("no PT_INTERP", 3 not in types)
 for marker in [b"PS5 AI Agent", b"api.anthropic.com", b"open.bigmodel.cn", b"BEGIN CERTIFICATE",
-               b"name: ps5-app-localization", b"<!doctype html>", b"/data/homebrew/ps5-ai-agent",
+               b"lanMode", b"Same subnet, no login",
+               b"name: ps5-app-localization", b"name: ps5-console-report", b"name: ps5-file-review", b"backupRevision", b"/api/workbuddy/config", b"/api/console/", b"fan_control.ini", b"<!doctype html>", b"/data/homebrew/ps5-ai-agent",
                b'"titleId": "AIAG03010"', b"/user/app/AIAG03010"]:
     check("embeds " + marker.decode(), marker in data)
-check("embeds launcher icon", b"\x89PNG\r\n\x1a\n" in data)
+root = Path(sys.argv[2])
+check("pinned WorkBuddy Cloud 0.1.4 browser SDK with notices",
+      hashlib.sha256((root / "web/workbuddy-sdk.js").read_bytes()).hexdigest() ==
+      "0bdbd9628ae4f9546dd9132808fc24dce4ded41500b0c2e4daac9c52f7e6f746")
+check("includes candidate version", (root / "VERSION").read_bytes().strip() in data)
+shoff, = struct.unpack_from("<Q", data, 40)
+step, count = struct.unpack_from("<HH", data, 58)
+sections = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + n * step) for n in range(count)]
+imports = set()
+for section in sections:
+    if section[1] != 11: # SHT_DYNSYM
+        continue
+    table = sections[section[6]]
+    for offset in range(section[4], section[4]+section[5], section[9]):
+        key, _, _, idx = struct.unpack_from("<IBBH", data, offset)
+        if key and not idx:
+            start = table[4]+key
+            imports.add(data[start:data.index(b"\0", start)])
+optional = {b"sceKernelGetCpuTemperature",b"sceKernelGetSocSensorTemperature",b"sceKernelGetCurrentFanDuty",
+            b"sceKernelGetHwModelName",b"sceKernelGetSystemSwVersion"}
+check("optional hardware readings do not require hard imports", bool(imports) and not imports & optional)
+check("desktop mount simulation disabled", b"PS5_AI_AGENT_TEST_MOUNTS" not in data)
+for name in ["launcher/param.json", "launcher/icon0.png", "web/index.html", "web/style.css", "web/app.js", "web/workbuddy-sdk.js", "web/workbuddy.js"]:
+    content = (root / name).read_bytes()
+    check("embeds current " + name, bool(content) and content in data)
+params = json.loads((root / "launcher/param.json").read_bytes())
+check("launcher targets local homepage", params["deeplinkUri"] == "http://127.0.0.1:3010/")
+check("launcher category and ID", params["applicationCategoryType"] == 65536 and params["titleId"] == "AIAG03010")
+icon = (root / "launcher/icon0.png").read_bytes()
+check("512x512 launcher PNG", icon.startswith(b"\x89PNG\r\n\x1a\n") and
+      struct.unpack_from(">I4sII", icon, 8) == (13, b"IHDR", 512, 512))
+off = 8
+pixels = bytearray()
+while off + 12 <= len(icon):
+    size, kind = struct.unpack_from(">I4s", icon, off)
+    end = off + 8 + size
+    if end + 4 > len(icon) or zlib.crc32(icon[off+4:end]) != struct.unpack_from(">I", icon, end)[0]:
+        check("launcher PNG chunk integrity", False)
+    if kind == b"IDAT":
+        pixels.extend(icon[off+8:end])
+    off = end + 4
+    if kind == b"IEND":
+        break
+check("complete launcher PNG", off == len(icon) and kind == b"IEND" and size == 0 and
+      bool(pixels) and bool(zlib.decompress(pixels)))
 check("no host-only proxy support", b"HTTPS_PROXY" not in data and b"SSL_CERT_FILE" not in data)
 PY
 

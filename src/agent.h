@@ -50,6 +50,8 @@ void api_handle(const char *path, const char *method, const char *host,
                 const char *body, size_t size, response_t *out);
 void static_handle(const char *path, response_t *out);
 
+const char *agent_data_dir(void);
+int agent_open_root(void);
 int profile_path(const provider_t *p, char *out, size_t size);
 int profile_read(const char *path, char **key, char **model);
 int profile_store(const char *path, const char *key, const char *model);
@@ -60,7 +62,7 @@ typedef struct https_result {
   size_t size;
 } https_result_t;
 
-int https_init(void);
+int crypto_ready(void);
 int https_request(const char *host, const char *method, const char *path,
                   const char *headers, const char *body, size_t size,
                   https_result_t *out);
@@ -69,8 +71,22 @@ int lan_start(void);
 struct MHD_Daemon *server_for_tls(const char *origin);
 int server_start(unsigned short port);
 
+const char *local_status(void);
+const char *lan_status(void);
+typedef struct lan_info {
+  const char *mode;
+  const char *status;
+  char url[64];
+} lan_info_t;
+lan_info_t lan_info(void);
+int lan_refresh(void);
+const char *shortcut_status(void);
+int startup_log_open(void);
+void startup_log(const char *fmt, ...);
 void platform_init(void);
 void platform_notify(const char *fmt, ...);
+enum { LAUNCHER_FAILED = -1, LAUNCHER_REGISTERED = 0, LAUNCHER_CACHED = 1 };
+int launcher_install(const char *title, int (*initialize)(void), int (*install_title)(void));
 int platform_install_launcher(void);
 
 #endif
