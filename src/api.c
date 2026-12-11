@@ -201,18 +201,18 @@ reply_edit(const provider_t *p, const cJSON *result, response_t *out) {
 
 void
 api_handle(const char *path, const char *method, const char *host, const char *origin,
-           const char *content_type, const char *body, size_t size, response_t *out) {
+           const char *allowed_origin, const char *content_type, const char *body, size_t size, response_t *out) {
   const char *provider, *key, *model, *instruction, *content, *skill;
-  char expected_origin[64], file[1200], headers[9000];
+  char file[1200], headers[9000];
   char *saved_key = NULL, *saved_model = NULL, *payload = NULL;
   const provider_t *p;
   https_result_t result = {0};
   cJSON *in = NULL, *parsed = NULL;
   int edit = !strcmp(path, "/api/edit");
 
-  snprintf(expected_origin, sizeof(expected_origin), "http://%s", host ? host : "");
-  if(strcmp(method, "POST") || !origin || strcmp(origin, expected_origin) || !host ||
-     strcmp(host, AGENT_HOST ":" AGENT_PORT_STR) || !content_type || strcmp(content_type, "application/json")) {
+  const char *allowed_host = strstr(allowed_origin, "://") + 3;
+  if(strcmp(method, "POST") || !origin || strcmp(origin, allowed_origin) || !host ||
+     strcmp(host, allowed_host) || !content_type || strcmp(content_type, "application/json")) {
     reply_text(out, 403, "Forbidden");
     return;
   }

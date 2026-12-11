@@ -1,4 +1,4 @@
-VERSION_TAG := v0.3.1
+VERSION_TAG := $(shell cat VERSION)
 BIN         := dist/ps5-ai-agent.elf
 HOST_BIN    := dist/ps5-ai-agent-host
 PYTHON      ?= python3
@@ -11,9 +11,9 @@ ifeq ($(filter host test-host fetch clean,$(MAKECMDGOALS)),)
   include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 endif
 
-SRCS    := src/main.c src/server.c src/api.c src/https.c src/profile.c src/entropy.c src/platform.c \
+SRCS    := src/main.c src/server.c src/lan.c src/api.c src/https.c src/profile.c src/entropy.c src/platform.c \
            gen/assets.c .deps/src/cJSON/cJSON.c
-HEADERS := $(wildcard src/*.h)
+HEADERS := $(wildcard src/*.h) VERSION
 ASSETS  := $(sort $(wildcard web/*)) $(wildcard skills/*/SKILL.md) launcher/param.json launcher/icon0.png
 ASSET_ENTRIES := $(foreach f,$(filter web/%,$(ASSETS)),/$(notdir $(f))=$(f)) \
                  $(foreach f,$(filter skills/% launcher/%,$(ASSETS)),$(f)=$(f)) cacert.pem=.deps/cache/cacert.pem

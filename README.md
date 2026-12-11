@@ -20,9 +20,16 @@ The native port is C compiled with the [ps5-payload-sdk](https://github.com/ps5-
 
 3. A notification shows `PS5 AI Agent v0.3.1 / Open http://127.0.0.1:3010`. Open that address **in the PS5 web browser**.
 
-The service listens only on the console's loopback address, so other devices on the LAN cannot reach it. The API accepts only requests whose `Host` is `127.0.0.1:3010` and whose `Origin` matches it. Sending the payload again stops the previous instance first. Profiles are stored under `/data/homebrew/ps5-ai-agent/providers/`.
+The console browser uses the local HTTP listener. Paired phones and computers can use the optional HTTPS listener described below. Each listener checks the exact host and origin for API requests. Sending the payload again stops the previous instance first. Profiles are stored under `/data/homebrew/ps5-ai-agent/providers/`.
 
 On first start the payload also adds a **PS5 AI Agent** web shortcut (title ID `AIAG03010`) to the home screen's Media category. It writes `param.json` and `icon0.png` to `/user/app/AIAG03010/sce_sys/` only when they are missing, so later starts leave it alone. The shortcut opens `http://127.0.0.1:3010/` in the browser, which works only while the payload is running; send the ELF again after a reboot. To remove it, delete the shortcut from the home screen.
+
+### Pair a LAN browser (native service)
+
+1. On a trusted computer with Python 3 and OpenSSL, run `./scripts/pair-lan.sh 192.168.1.50 ~/agent-pair`, substituting the console's assigned IPv4 address and a new output directory. Choose a password for the browser identity when prompted.
+2. Privately copy **only** `agent-pair/lan/` under the service data directory (default `/data/homebrew/ps5-ai-agent/lan/`). Keep `server-key.pem` mode 0600. Restart the service. The console's local shortcut still uses port 3010.
+3. On the intended browser device, trust `browser/server-ca.pem` for the server and import `browser/client.p12` as a personal certificate using the password. Open `https://192.168.1.50:3011/` and select the paired identity. The status beside the title shows the responding backend and version. Certificate or origin errors prevent API access.
+4. The identity grants access to the assistant, including provider configuration. Keep the client bundle private. Remove `lan/address` and restart to disable LAN access. Generate a fresh pair and replace the console files to revoke the previous identity, change IP or renew the one-year leaf certificates. Incomplete provisioning leaves the loopback service available.
 
 ## Build the PS5 ELF
 
@@ -94,7 +101,7 @@ make host          # dist/ps5-ai-agent-host
 make test-host     # tests/verify_native.py
 ```
 
-`tests/verify_native.py` starts the host binary with a temporary data directory, routes provider traffic through a local CONNECT proxy to an HTTPS fixture trusted through `SSL_CERT_FILE` (supported only in desktop builds), and runs 78 checks: static assets, origin, host and content-type rejection, input limits, header injection, all nine providers (models, edit and request shape), skill injection, chunked responses, provider errors, file permissions, restart persistence and rejection of an untrusted certificate. The Playwright suite in `tests/verify_elf.py` (64 cases, browser flow included) also passes against the host build of the C backend.
+`tests/verify_native.py` starts the host binary with a temporary data directory, routes provider traffic through a local CONNECT proxy to an HTTPS fixture trusted through `SSL_CERT_FILE` (supported only in desktop builds), and runs 79 checks: static assets, origin, host and content-type rejection, input limits, header injection, all nine providers (models, edit and request shape), skill injection, chunked responses, provider errors, file permissions, restart persistence and rejection of an untrusted certificate. Run `python3 tests/verify_lan.py` after the host build to test the pairing workflow. The separate Playwright suite in `tests/verify_elf.py` exercises the committed Go executable.
 
 ## Edit a file
 
@@ -128,8 +135,7 @@ Endpoints are fixed in `src/api.c`; the UI cannot supply a URL. TLS uses Mbed TL
 ## Limitations
 
 - Not yet run on PS5 hardware. Cross-compilation, ELF structure and the host build of the same code are verified; console start-up, the notification, the home screen shortcut, `/data` access, entropy and DNS on firmware 13.60 still need testing.
-- No home-screen launcher; open the URL in the PS5 browser.
-- No LAN access or pairing; the service is loopback-only by design.
+- The Media shortcut opens the local page while the service runs. Native LAN pairing has been exercised on the desktop build. Console and mobile certificate-store interoperability still need hardware testing.
 
 ## Linux / Go build
 
@@ -141,7 +147,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/ps5-ai-agent-li
 PS5_AI_AGENT_DATA_DIR="$HOME/.local/share/ps5-ai-agent" ./dist/ps5-ai-agent-linux-amd64.elf
 ```
 
-The committed `dist/ps5-ai-agent-linux-amd64.elf` and [TEST-RESULTS.md](TEST-RESULTS.md) predate the four providers added in v0.2.0; rebuild to include them. Upgrading from `/data/homebrew/ps5-ai`: rename it to `/data/homebrew/ps5-ai-agent` on the same filesystem; `PS5_AI_DATA_DIR` is still read by desktop builds.
+The committed Linux ELF includes all nine provider adapters. Its SHA-256 and regression results are in [TEST-RESULTS.md](TEST-RESULTS.md). The optional HTTPS listener is available in the native C service. Upgrading from `/data/homebrew/ps5-ai`: rename it to `/data/homebrew/ps5-ai-agent` on the same filesystem; `PS5_AI_DATA_DIR` is still read by desktop builds.
 
 ## Licenses
 
@@ -167,9 +173,16 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
 
 3. 主机通知显示 `PS5 AI Agent v0.3.1 / Open http://127.0.0.1:3010`，**在 PS5 浏览器中**打开该地址。
 
-服务只监听主机回环地址，局域网其他设备无法访问；接口只接受 `Host` 为 `127.0.0.1:3010` 且 `Origin` 一致的请求。再次发送 payload 会先结束旧实例。配置保存在 `/data/homebrew/ps5-ai-agent/providers/`。
+主机浏览器使用本地 HTTP 入口。配对的手机或电脑可使用下文的可选 HTTPS 入口。两个入口分别校验 API 请求的主机及来源。再次发送 payload 会先结束旧实例。配置保存在 `/data/homebrew/ps5-ai-agent/providers/`。
 
 首次启动时，payload 还会在主屏“媒体”分类中添加 **PS5 AI 助手** 网页快捷方式（title ID `AIAG03010`）。只有 `/user/app/AIAG03010/sce_sys/` 下的 `param.json` 和 `icon0.png` 不存在时才写入，之后启动不会重复处理。快捷方式在浏览器中打开 `http://127.0.0.1:3010/`，仅在 payload 运行期间可用；重启主机后需重新发送 ELF。如需移除，在主屏删除该快捷方式即可。
+
+### 配对局域网浏览器（原生服务）
+
+1. 在装有 Python 3 和 OpenSSL 的可信电脑运行 `./scripts/pair-lan.sh 192.168.1.50 ~/agent-pair`，替换为主机的实际 IPv4 地址和一个新目录。按提示设置浏览器证书包密码。
+2. 通过可信方式只将 `agent-pair/lan/` 复制到服务数据目录下，默认位置为 `/data/homebrew/ps5-ai-agent/lan/`。保持 `server-key.pem` 权限为 0600，重启服务。本机快捷方式继续使用 3010 端口。
+3. 在目标手机或电脑上信任服务端根证书 `browser/server-ca.pem`，使用密码把 `browser/client.p12` 导入为个人证书。打开 `https://192.168.1.50:3011/` 并选择配对身份。标题旁显示实际响应的后端和版本；证书或请求来源校验失败时无法调用 API。
+4. 配对设备可以修改供应商配置，请妥善保存客户端证书包。移除 `lan/address` 并重启即可关闭局域网入口。更换 IP、撤销旧身份或续签一年有效期的终端证书时，重新生成并替换配对文件。配置不完整时，本机入口仍可使用。
 
 ### 构建 PS5 ELF
 
@@ -199,7 +212,7 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
 
 ### 桌面构建与测试
 
-同一套 C 代码可编译为桌面版，无需主机即可测试：`make host` 生成 `dist/ps5-ai-agent-host`，`make test-host` 运行 `tests/verify_native.py`。测试通过本地 CONNECT 代理把供应商流量导向 HTTPS 测试服务（证书经 `SSL_CERT_FILE` 信任，仅桌面版支持），共 78 项：静态资源、来源/Host/内容类型拦截、输入上限、请求头注入、九家供应商的模型列表/编辑/请求结构、技能注入、分块响应、供应商错误、文件权限、重启后保留配置、拒绝不受信任证书。`tests/verify_elf.py` 的 64 项 Playwright 用例（含浏览器流程）对 C 后端桌面版同样全部通过。
+同一套 C 代码可编译为桌面版，无需主机即可测试：`make host` 生成 `dist/ps5-ai-agent-host`，`make test-host` 运行 `tests/verify_native.py`。测试通过本地 CONNECT 代理把供应商流量导向 HTTPS 测试服务（证书经 `SSL_CERT_FILE` 信任，仅桌面版支持），共 79 项：静态资源、来源/Host/内容类型拦截、输入上限、请求头注入、九家供应商的模型列表/编辑/请求结构、技能注入、分块响应、供应商错误、文件权限、重启后保留配置、拒绝不受信任证书。构建桌面 C 服务后，运行 `python3 tests/verify_lan.py` 验证配对流程。独立的 `tests/verify_elf.py` 用 Playwright 验证仓库中的 Go 可执行文件。
 
 ### 编辑文件
 
@@ -221,12 +234,11 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
 ### 已知限制
 
 - 尚未在 PS5 真机运行。已验证交叉编译、ELF 结构和同一代码的桌面版；13.60 固件上的启动、通知、主屏快捷方式、`/data` 读写、熵源和 DNS 仍待实测。
-- 没有主屏幕入口，需在 PS5 浏览器中打开地址。
-- 不支持局域网访问或配对，服务按设计只监听回环地址。
+- “媒体”快捷方式可在服务运行期间打开本地页面。原生服务的 HTTPS 配对已在桌面构建验证，主机与手机证书库的互操作仍待真机测试。
 
 ### Linux / Go 版本
 
-原 Go 实现（`main.go`、`storage.go`）保留用于 Linux 和桌面开发，与原生版共用网页。构建命令见英文部分 *Linux / Go build*。仓库中的 `dist/ps5-ai-agent-linux-amd64.elf` 和 [TEST-RESULTS.md](TEST-RESULTS.md) 早于 v0.2.0 新增的四家供应商，需重新构建才能包含。从 `/data/homebrew/ps5-ai` 升级时，在同一文件系统中将其重命名为 `/data/homebrew/ps5-ai-agent`。
+原 Go 实现（`main.go`、`storage.go`）保留用于 Linux 和桌面开发，与原生版共用网页。构建命令见英文部分 *Linux / Go build*。仓库中的 Linux ELF 已包含九家供应商，产物哈希及对应测试结果见 [TEST-RESULTS.md](TEST-RESULTS.md)。可选 HTTPS 入口由原生 C 服务提供。从 `/data/homebrew/ps5-ai` 升级时，在同一文件系统中将其重命名为 `/data/homebrew/ps5-ai-agent`。
 
 ### 许可证
 

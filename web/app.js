@@ -3,7 +3,7 @@ const strings = {
   instruction:['编辑要求','Editing instruction'],generate:['允许发送并生成草稿','Allow sending and generate draft'],key:['供应商 API Key','Provider API key'],sync:['从供应商刷新模型','Refresh provider models'],missing:['请先填写模型、密钥及编辑要求。','Enter the model, key and editing instruction first.'],unsupported:['此产品暂无可调用的适配器。','No adapter is available for this product.'],empty:['未返回模型 ID，请手动填写。','No model IDs returned. Enter one manually.'],
   saveProfile:['保存密钥和模型','Save key and model'],removeProfile:['移除已保存的配置','Remove saved profile'],configured:['服务端已保存密钥','Key saved on server'],noProfile:['尚无已保存的密钥','No saved key'],
   assistant:['主机助手','Assistant'],updates:['更新中心','Updates'],models:['模型管理','Models'],settings:['设置','Settings'],
-  device:['浏览器开发版 · 主机未连接','Browser build · Console offline'],workspace:['文件工作区','File workspace'],
+  device:['正在连接','Connecting'], offline:['服务未连接','Service offline'], connected:['已连接','Connected'],workspace:['文件工作区','File workspace'],
   intro:['选择一个 UTF-8 文本文件，在本机预览编辑并审批导出。点击允许发送时，原文和编辑要求将发往所选供应商。','Choose a UTF-8 text file to edit locally and review before export. Approving generation sends the original text and instruction to your selected provider.'],
   choose:['选择文本文件','Choose text file'],proposal:['修改草稿','Proposed text'],review:['预览修改','Review changes'],
   approval:['确认导出修改后的副本','Approve edited copy'],before:['原文','Original'],after:['修改后','Proposed'],
@@ -38,6 +38,27 @@ function options(id, pairs, value) {
   $(id).replaceChildren(...pairs.map(([key,label]) => new Option(label,key)));
   $(id).value = value;
 }
+let runtime = null;
+let connection = 'device';
+function renderStatus() {
+  $('device').textContent = runtime ? [runtime.platform, runtime.version, t(connection)].join(' · ') : t(connection);
+}
+async function checkStatus() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(),8000);
+  try {
+    const res = await fetch('/api/status',{cache:'no-store',signal:controller.signal});
+    if (!res.ok) throw Error();
+    const info = await res.json();
+    if (!info.platform || !info.version) throw Error();
+    runtime = info;
+    connection = 'connected';
+  } catch {
+    runtime = null;
+    connection = 'offline';
+  } finally { clearTimeout(timeout); }
+  renderStatus();
+}
 function render() {
   document.documentElement.lang = language() === 'zh' ? 'zh-CN' : 'en';
   const mode = pref('theme','system');
@@ -49,7 +70,7 @@ function render() {
   });
   pages.forEach(key => $(key).hidden = key !== page);
   $('recipient').textContent = [$('provider').value,$('model').value,name].filter(Boolean).join(' · ');
-  $('device').textContent = t('device');
+  renderStatus();
   $('title').textContent = t(page);
   $('notice').textContent = notice ? t(notice) : '';
   $('release').textContent = tag || (releaseStatus ? t(releaseStatus) : '');
@@ -210,3 +231,6 @@ for (const [button,action] of [['saveProfile','save'],['removeProfile','remove']
     catch (err) { $('profileStatus').textContent = err.message; }
   };
 }
+
+checkStatus();
+setInterval(() => { if (!document.hidden) checkStatus(); }, 15000);

@@ -18,6 +18,9 @@ import (
 //go:embed web/* skills/*/SKILL.md
 var assets embed.FS
 
+//go:embed VERSION
+var version string
+
 var endpoints = map[string]string{
 	"OpenAI / Codex":   "https://api.openai.com/v1",
 	"Claude":           "https://api.anthropic.com/v1",
@@ -204,6 +207,11 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/profile/", api)
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"platform": "Desktop Go", "version": strings.TrimSpace(version)})
+	})
 	mux.HandleFunc("/api/edit", api)
 	mux.HandleFunc("/api/models", api)
 	mux.Handle("/", http.FileServer(http.FS(files)))

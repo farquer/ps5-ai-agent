@@ -18,7 +18,9 @@ ELF = ROOT / "dist/ps5-ai-agent-linux-amd64.elf"
 URL = "http://127.0.0.1:3010"
 PROVIDERS = {"Claude": "api.anthropic.com", "DeepSeek": "api.deepseek.com",
              "OpenAI / Codex": "api.openai.com", "Grok": "api.x.ai",
-             "豆包 / Ark": "ark.cn-beijing.volces.com"}
+             "豆包 / Ark": "ark.cn-beijing.volces.com", "OpenRouter": "openrouter.ai",
+             "Qwen / DashScope": "dashscope.aliyuncs.com", "Kimi": "api.moonshot.ai",
+             "Zhipu GLM": "open.bigmodel.cn"}
 results = []
 calls = []
 KEY = "local-test-fixture"
@@ -145,7 +147,7 @@ def exercise(tmp):
             check("技能注入 "+skill,(200,True),(status,skill in str(calls[-1][3]["messages"][0])))
         directory=tmp/"data/providers"
         check("目录权限","0o700",oct(directory.stat().st_mode & 0o777))
-        check("五份配置权限",["0o600"]*5,[oct(f.stat().st_mode & 0o777) for f in directory.iterdir()])
+        check("供应商配置权限",["0o600"]*len(PROVIDERS),[oct(f.stat().st_mode & 0o777) for f in directory.iterdir()])
         proc.terminate();proc.wait();proc=start()
         check("重启后读取已保存密钥",200,api("/api/models",base)[0])
         browser_checks()
@@ -174,6 +176,14 @@ def browser_checks():
         page.goto(URL)
         el=lambda id:page.locator("#"+id)
         nav=lambda text:page.get_by_role("button",name=text,exact=True).click()
+        expect(el("device")).to_contain_text("Desktop Go")
+        check("在线状态包含实际版本",True,(ROOT/"VERSION").read_text().strip() in el("device").inner_text())
+        page.route("**/api/status",lambda r:r.abort())
+        page.reload()
+        expect(el("device")).to_have_text("Service offline")
+        check("状态接口断开显示离线","Service offline",el("device").inner_text())
+        page.unroute("**/api/status");page.reload()
+        expect(el("device")).to_contain_text("Connected")
         nav("Models")
         el("provider").select_option("DeepSeek")
         el("key").fill(KEY)
@@ -226,7 +236,7 @@ if __name__=="__main__":
         exercise(Path(work))
     report=ROOT/"TEST-RESULTS.md"
     with report.open("w") as f:
-        f.write("# 现有 ELF 验证报告\n\nSHA-256：`"+hashlib.sha256(ELF.read_bytes()).hexdigest()+"`。直接启动仓库中的 Linux x86-64 ELF。配置写入隔离的临时目录。五家供应商由本地 HTTPS 测试服务响应，使用临时证书和测试密钥。GitHub 响应在浏览器中模拟。\n\n")
+        f.write("# 现有 ELF 验证报告\n\nSHA-256：`"+hashlib.sha256(ELF.read_bytes()).hexdigest()+"`。直接启动仓库中的 Linux x86-64 ELF。配置写入隔离的临时目录。九家供应商由本地 HTTPS 测试服务响应，使用临时证书和测试密钥。GitHub 响应在浏览器中模拟。\n\n")
         f.write("| # | 场景 | 预期 | 实际 | 结果 |\n|---:|---|---|---|---|\n")
         for i,row in enumerate(results,1):f.write("| "+str(i)+" | "+" | ".join(row)+" |\n")
         f.write("\n未执行：真实账号鉴权和计费、真实模型输出质量、远端发行版发布、PS5 真机启动和文件访问。\n\n复现：在仓库根目录执行 `python3 tests/verify_elf.py`，需要 Python 3、Playwright、Chromium、OpenSSL 和空闲的 3010 端口。\n")

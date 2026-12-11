@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <arpa/inet.h>
@@ -48,7 +49,7 @@ on_request(void *cls, struct MHD_Connection *conn, const char *url, const char *
   request_t *req = *con_cls;
   response_t r;
 
-  (void)cls;
+  const char *origin = cls;
   (void)version;
   if(!req) {
     if(!(req = calloc(1, sizeof(*req)))) return MHD_NO;
@@ -71,10 +72,23 @@ on_request(void *cls, struct MHD_Connection *conn, const char *url, const char *
   }
 
   memset(&r, 0, sizeof(r));
-  if(is_api(url)) {
+  if(!strcmp(url, "/api/status") && !strcmp(method, "GET")) {
+#ifdef __PROSPERO__
+    const char *platform = "PS5";
+#else
+    const char *platform = "Desktop C";
+#endif
+    r.body = NULL;
+    int count = asprintf(&r.body, "{\"platform\":\"%s\",\"version\":\"" VERSION_TAG "\"}", platform);
+    if(count < 0) return MHD_NO;
+    r.size = (size_t)count;
+    r.status = 200;
+    r.no_store = 1;
+    r.type = "application/json";
+  } else if(is_api(url)) {
     api_handle(url, method, MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Host"),
                MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Origin"),
-               MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Content-Type"),
+               origin, MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "Content-Type"),
                req->body, req->too_large ? (size_t)REQUEST_MAX + 1 : req->size, &r);
   } else if(!strcmp(method, "GET") || !strcmp(method, "HEAD")) {
     static_handle(url, &r);
@@ -107,10 +121,19 @@ server_start(unsigned short port) {
   addr.sin_port = htons(port);
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   return MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_THREAD_PER_CONNECTION,
-                          port, NULL, NULL, &on_request, NULL,
+                          port, NULL, NULL, &on_request, "http://" AGENT_HOST ":" AGENT_PORT_STR,
                           MHD_OPTION_SOCK_ADDR, (struct sockaddr *)&addr,
                           MHD_OPTION_CONNECTION_LIMIT, (unsigned)16,
                           MHD_OPTION_CONNECTION_TIMEOUT, (unsigned)90,
                           MHD_OPTION_NOTIFY_COMPLETED, &on_completed, NULL,
                           MHD_OPTION_END) ? 0 : -1;
+}
+
+/* Only authenticated TLS streams are passed to this HTTP parser. */
+struct MHD_Daemon *
+server_for_tls(const char *origin) {
+  return MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_THREAD_PER_CONNECTION |
+                          MHD_USE_NO_LISTEN_SOCKET, 0, NULL, NULL, &on_request, (void *)origin,
+                          MHD_OPTION_CONNECTION_TIMEOUT, (unsigned)90,
+                          MHD_OPTION_NOTIFY_COMPLETED, &on_completed, NULL, MHD_OPTION_END);
 }

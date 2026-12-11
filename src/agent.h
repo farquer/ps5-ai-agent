@@ -46,7 +46,7 @@ typedef struct response {
 } response_t;
 
 void api_handle(const char *path, const char *method, const char *host,
-                const char *origin, const char *content_type,
+                const char *origin, const char *allowed_origin, const char *content_type,
                 const char *body, size_t size, response_t *out);
 void static_handle(const char *path, response_t *out);
 
@@ -65,6 +65,8 @@ int https_request(const char *host, const char *method, const char *path,
                   const char *headers, const char *body, size_t size,
                   https_result_t *out);
 
+int lan_start(void);
+struct MHD_Daemon *server_for_tls(const char *origin);
 int server_start(unsigned short port);
 
 void platform_init(void);

@@ -1,7 +1,6 @@
 /* Applied on top of the Mbed TLS default configuration for every target. */
 #undef MBEDTLS_NET_C
 #undef MBEDTLS_TIMING_C
-#undef MBEDTLS_SSL_SRV_C
 #undef MBEDTLS_SSL_DTLS_HELLO_VERIFY
 #undef MBEDTLS_SSL_DTLS_CLIENT_PORT_REUSE
 #undef MBEDTLS_SSL_DTLS_ANTI_REPLAY
