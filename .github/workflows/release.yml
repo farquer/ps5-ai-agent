@@ -51,6 +51,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/ps5-ai-agent.elf dist/ps5-ai-agent.elf.sha256 \
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/ps5-ai-agent.elf dist/ps5-ai-agent.elf.sha256 \
             --title "PS5 AI Agent $GITHUB_REF_NAME" \
             --notes "Open http://<PS5-IP>:3010/ directly from the same subnet. No password, certificate or pairing required. Use a trusted network only. Devices on that subnet can use saved model credits and approve file changes. See the bilingual README for setup and testing. PS5 hardware validation is pending."
