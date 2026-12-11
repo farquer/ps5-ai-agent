@@ -6,7 +6,7 @@
 
 PS5 AI Agent is a bilingual AI file-editing assistant that runs **natively on a jailbroken PS5 as a payload ELF**. Open a UTF-8 text file in the PS5 web browser, ask a model to change it, compare the original with the proposal, and approve a separate download. API keys stay on the console; the browser only sees whether a key is configured.
 
-The native port follows the build approach of [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager): C sources compiled with the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), libmicrohttpd for HTTP and web assets embedded in the ELF. The provider layer follows [Netcatty](https://github.com/binaricat/Netcatty)'s AI integration: a provider catalog with fixed endpoints and a wire protocol per provider (OpenAI-compatible or Anthropic Messages), with keys held by the backend and never returned to the UI.
+The native port follows the build approach of [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager): C sources compiled with the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), libmicrohttpd for HTTP and web assets embedded in the ELF. The provider layer is a catalog with fixed endpoints and a wire protocol per provider (OpenAI-compatible or Anthropic Messages), with keys held by the backend and never returned to the UI.
 
 ## Run on the PS5
 
@@ -151,7 +151,7 @@ Project code: MIT. The PS5 ELF statically links [Mbed TLS](https://github.com/Mb
 
 PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式原生运行在已破解的 PS5 上**。在 PS5 浏览器中打开 UTF-8 文本文件，让模型生成修改建议，对照原文后批准下载副本。API Key 保存在主机上，浏览器只能看到"是否已配置"。
 
-原生移植沿用 [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) 的构建方式：用 [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) 编译 C 代码，HTTP 服务使用 libmicrohttpd，网页资源内嵌进 ELF。供应商层参考 [Netcatty](https://github.com/binaricat/Netcatty) 的 AI 集成：供应商目录中每家有固定地址和协议风格（OpenAI 兼容或 Anthropic Messages），Key 只由后端持有，不回传前端。
+原生移植沿用 [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager) 的构建方式：用 [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) 编译 C 代码，HTTP 服务使用 libmicrohttpd，网页资源内嵌进 ELF。供应商层是一个目录，每家有固定地址和协议风格（OpenAI 兼容或 Anthropic Messages），Key 只由后端持有，不回传前端。
 
 ### 在 PS5 上运行
 
@@ -206,7 +206,7 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
 
 ### 供应商
 
-支持 OpenAI / Codex、Claude、Grok、DeepSeek、豆包 / Ark，以及参考 Netcatty 新增的 OpenRouter、通义千问（DashScope）、Kimi、智谱 GLM，地址与协议见英文部分表格。地址固定在 `src/api.c`，前端无法指定 URL。TLS 使用 Mbed TLS，强制按内嵌 Mozilla 证书包校验。用无效 Key 实网测试时，8 家返回了供应商自身的 401/400；`api.moonshot.ai` 在测试网络中无法连接（curl 同样不通）。Cursor 和 WorkBuddy 仍只是偏好选项，没有适配器。
+支持 OpenAI / Codex、Claude、Grok、DeepSeek、豆包 / Ark，以及 OpenRouter、通义千问（DashScope）、Kimi、智谱 GLM，地址与协议见英文部分表格。地址固定在 `src/api.c`，前端无法指定 URL。TLS 使用 Mbed TLS，强制按内嵌 Mozilla 证书包校验。用无效 Key 实网测试时，8 家返回了供应商自身的 401/400；`api.moonshot.ai` 在测试网络中无法连接（curl 同样不通）。Cursor 和 WorkBuddy 仍只是偏好选项，没有适配器。
 
 ### 存储与安全
 
