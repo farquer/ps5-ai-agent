@@ -58,10 +58,12 @@ make
 
 Output: `dist/ps5-ai-agent.elf` (about 790 KB).
 
+Releases are produced by `.github/workflows/release.yml`: pushing a `v*` tag installs clang/lld 18 on Ubuntu 24.04, downloads SDK v0.50 (SHA-256 checked), runs `make` and `make test-host`, and attaches `ps5-ai-agent.elf` and its `.sha256` file to the GitHub release.
+
 <details>
 <summary>macOS without Homebrew LLVM: use the clang/lld bundled with Zig</summary>
 
-If `llvm@18` cannot be installed, the `ziglang` wheel on PyPI contains clang and lld 21. Create a directory of wrapper scripts and point `LLVM_CONFIG` at it. The v0.2.0 release asset was built this way.
+If `llvm@18` cannot be installed, the `ziglang` wheel on PyPI contains clang and lld 21. Create a directory of wrapper scripts and point `LLVM_CONFIG` at it. This was used for local development builds; release assets are built by CI with clang/lld 18.
 
 ```sh
 python3 -m pip download --no-deps --only-binary=:all: --platform macosx_12_0_arm64 ziglang -d /tmp/zig
@@ -183,7 +185,9 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
 4. 用 `prospero-clang` 编译（`-Os`、ThinLTO、`-Wall -Wextra -Werror`），链接时 `--gc-sections --strip-all`。
 5. `scripts/verify-elf.sh` 校验产物并生成 `dist/ps5-ai-agent.elf.sha256`。
 
-产物：`dist/ps5-ai-agent.elf`（约 790 KB）。macOS 无法安装 Homebrew `llvm@18` 时，可用 PyPI `ziglang` 包自带的 clang/lld 21，步骤见英文部分的折叠说明；v0.2.0 发行版即以此方式构建。
+产物：`dist/ps5-ai-agent.elf`（约 790 KB）。macOS 无法安装 Homebrew `llvm@18` 时，可用 PyPI `ziglang` 包自带的 clang/lld 21，步骤见英文部分的折叠说明（仅用于本地开发构建）。
+
+发行版由 `.github/workflows/release.yml` 生成：推送 `v*` tag 后，在 Ubuntu 24.04 上安装 clang/lld 18，下载 SDK v0.50 并校验 SHA-256，执行 `make` 与 `make test-host`，再把 `ps5-ai-agent.elf` 及其 `.sha256` 上传到 GitHub Release。
 
 ### 产物校验
 

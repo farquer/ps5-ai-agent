@@ -54,7 +54,7 @@ gen/assets.c: scripts/gen-assets.py $(ASSETS) .deps/cache/cacert.pem
 
 .build/host/%.o: %.c $(HEADERS) .deps/host/.stamp
 	@mkdir -p $(dir $@)
-	$(HOST_CC) $(CFLAGS_COMMON) -I.deps/host/include -c -o $@ $<
+	$(HOST_CC) $(CFLAGS_COMMON) -D_GNU_SOURCE -I.deps/host/include -c -o $@ $<
 
 $(BIN): $(PS5_OBJS)
 	@mkdir -p dist
