@@ -19,7 +19,6 @@
 
 #include "agent.h"
 
-#define LAN_PORT 3011
 #define LAN_LIMIT 8
 
 static struct {
@@ -165,9 +164,9 @@ lan_start(void) {
   if(!line) return -1;
   ip[strcspn(ip, "\r\n")] = 0;
   addr.sin_family = AF_INET;
-  addr.sin_port = htons(LAN_PORT);
+  addr.sin_port = htons(AGENT_PORT);
   if(inet_pton(AF_INET, ip, &addr.sin_addr) != 1 || addr.sin_addr.s_addr == htonl(INADDR_ANY)) return -1;
-  snprintf(lan.origin, sizeof(lan.origin), "https://%s:%d", ip, LAN_PORT);
+  snprintf(lan.origin, sizeof(lan.origin), "https://%s:%d", ip, AGENT_PORT);
   mbedtls_entropy_init(&lan.entropy);
   mbedtls_ctr_drbg_init(&lan.random);
   mbedtls_ssl_config_init(&lan.config);

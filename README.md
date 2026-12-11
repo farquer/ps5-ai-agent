@@ -28,7 +28,7 @@ On first start the payload also adds a **PS5 AI Agent** web shortcut (title ID `
 
 1. On a trusted computer with Python 3 and OpenSSL, run `./scripts/pair-lan.sh 192.168.1.50 ~/agent-pair`, substituting the console's assigned IPv4 address and a new output directory. Choose a password for the browser identity when prompted.
 2. Privately copy **only** `agent-pair/lan/` under the service data directory (default `/data/homebrew/ps5-ai-agent/lan/`). Keep `server-key.pem` mode 0600. Restart the service. The console's local shortcut still uses port 3010.
-3. On the intended browser device, trust `browser/server-ca.pem` for the server and import `browser/client.p12` as a personal certificate using the password. Open `https://192.168.1.50:3011/` and select the paired identity. The status beside the title shows the responding backend and version. Certificate or origin errors prevent API access.
+3. On the intended browser device, trust `browser/server-ca.pem` for the server and import `browser/client.p12` as a personal certificate using the password. Open `https://192.168.1.50:3010/` and select the paired identity. The status beside the title shows the responding backend and version. Certificate or origin errors prevent API access.
 4. The identity grants access to the assistant, including provider configuration. Keep the client bundle private. Remove `lan/address` and restart to disable LAN access. Generate a fresh pair and replace the console files to revoke the previous identity, change IP or renew the one-year leaf certificates. Incomplete provisioning leaves the loopback service available.
 
 ## Build the PS5 ELF
@@ -181,7 +181,7 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
 
 1. 在装有 Python 3 和 OpenSSL 的可信电脑运行 `./scripts/pair-lan.sh 192.168.1.50 ~/agent-pair`，替换为主机的实际 IPv4 地址和一个新目录。按提示设置浏览器证书包密码。
 2. 通过可信方式只将 `agent-pair/lan/` 复制到服务数据目录下，默认位置为 `/data/homebrew/ps5-ai-agent/lan/`。保持 `server-key.pem` 权限为 0600，重启服务。本机快捷方式继续使用 3010 端口。
-3. 在目标手机或电脑上信任服务端根证书 `browser/server-ca.pem`，使用密码把 `browser/client.p12` 导入为个人证书。打开 `https://192.168.1.50:3011/` 并选择配对身份。标题旁显示实际响应的后端和版本；证书或请求来源校验失败时无法调用 API。
+3. 在目标手机或电脑上信任服务端根证书 `browser/server-ca.pem`，使用密码把 `browser/client.p12` 导入为个人证书。打开 `https://192.168.1.50:3010/` 并选择配对身份。标题旁显示实际响应的后端和版本；证书或请求来源校验失败时无法调用 API。
 4. 配对设备可以修改供应商配置，请妥善保存客户端证书包。移除 `lan/address` 并重启即可关闭局域网入口。更换 IP、撤销旧身份或续签一年有效期的终端证书时，重新生成并替换配对文件。配置不完整时，本机入口仍可使用。
 
 ### 构建 PS5 ELF
