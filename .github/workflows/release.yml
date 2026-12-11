@@ -52,4 +52,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/ps5-ai-agent.elf dist/ps5-ai-agent.elf.sha256 \
             --title "PS5 AI Agent $GITHUB_REF_NAME" \
-            --notes "Native PS5 payload ELF cross-compiled with ps5-payload-sdk v0.50 and clang/lld 18. Send it to an ELF loader (port 9021), then open http://127.0.0.1:3010 in the PS5 browser. Build steps, verification and limitations are in the README. Not yet tested on PS5 hardware."
+            --notes "Paired LAN browsers and the local console UI now share port 3010 on separate interfaces. The UI reports the responding backend and version. See the bilingual README for certificate pairing and verification. Tested on the desktop build; PS5 hardware validation is pending."

@@ -18,7 +18,7 @@ The native port is C compiled with the [ps5-payload-sdk](https://github.com/ps5-
    nc -q0 "$PS5_HOST" 9021 < ps5-ai-agent.elf
    ```
 
-3. A notification shows `PS5 AI Agent v0.3.1 / Open http://127.0.0.1:3010`. Open that address **in the PS5 web browser**.
+3. A notification shows `PS5 AI Agent v0.4.0 / Open http://127.0.0.1:3010`. Open that address **in the PS5 web browser**.
 
 The console browser uses the local HTTP listener. Paired phones and computers can use the optional HTTPS listener described below. Each listener checks the exact host and origin for API requests. Sending the payload again stops the previous instance first. Profiles are stored under `/data/homebrew/ps5-ai-agent/providers/`.
 
@@ -171,7 +171,7 @@ PS5 AI Agent 是一个双语 AI 文件编辑助手，以 **payload ELF 的形式
    nc -q0 "$PS5_HOST" 9021 < ps5-ai-agent.elf
    ```
 
-3. 主机通知显示 `PS5 AI Agent v0.3.1 / Open http://127.0.0.1:3010`，**在 PS5 浏览器中**打开该地址。
+3. 主机通知显示 `PS5 AI Agent v0.4.0 / Open http://127.0.0.1:3010`，**在 PS5 浏览器中**打开该地址。
 
 主机浏览器使用本地 HTTP 入口。配对的手机或电脑可使用下文的可选 HTTPS 入口。两个入口分别校验 API 请求的主机及来源。再次发送 payload 会先结束旧实例。配置保存在 `/data/homebrew/ps5-ai-agent/providers/`。
 
