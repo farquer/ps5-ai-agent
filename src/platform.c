@@ -8,7 +8,12 @@
 #include "agent.h"
 
 #ifdef __PROSPERO__
+#include <errno.h>
+#include <stdint.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
+
+#include <ps5/kernel.h>
 #include <sys/sysctl.h>
 
 #define PROCESS_NAME "ps5-ai-agent.elf"
@@ -47,7 +52,62 @@ find_instance(void) {
   free(buf);
   return found;
 }
+
+int sceAppInstUtilInitialize(void);
+int sceAppInstUtilAppInstallAll(void *reserved);
+
+/* Resolved at runtime so firmware without this export can still load the payload. */
+static int
+install_title(void) {
+  int (*install_title_dir)(const char *, const char *, void *) = 0;
+  uint32_t handle;
+
+  if(!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &handle))
+    install_title_dir = (void *)kernel_dynlib_resolve(-1, handle, "Wudg3Xe3heE");
+  if(install_title_dir) return install_title_dir(LAUNCHER_TITLE_ID, "/user/app/", 0);
+  return sceAppInstUtilAppInstallAll(0);
+}
+
+/* Write an embedded asset unless the file already exists, preserving user edits. */
+static int
+install_file(const char *path, const char *asset) {
+  const asset_t *a = asset_find(asset);
+  struct stat st;
+  FILE *f;
+  int err;
+
+  if(!stat(path, &st)) return 0;
+  if(errno != ENOENT || !a || !(f = fopen(path, "wb"))) return -1;
+  err = fwrite(a->data, 1, a->size, f) != a->size;
+  return fclose(f) || err ? -1 : 0;
+}
 #endif
+
+int
+platform_install_launcher(void) {
+#ifdef __PROSPERO__
+  struct stat st;
+  int err;
+
+  if(!stat(LAUNCHER_DIR "/sce_sys/param.json", &st) && !stat(LAUNCHER_DIR "/sce_sys/icon0.png", &st)) return 0;
+  if((err = sceAppInstUtilInitialize())) {
+    printf("sceAppInstUtilInitialize: 0x%08X\n", err);
+    return -1;
+  }
+  if((mkdir("/user/app", 0700) && errno != EEXIST) || (mkdir(LAUNCHER_DIR, 0755) && errno != EEXIST) ||
+     (mkdir(LAUNCHER_DIR "/sce_sys", 0755) && errno != EEXIST) ||
+     install_file(LAUNCHER_DIR "/sce_sys/param.json", "launcher/param.json") ||
+     install_file(LAUNCHER_DIR "/sce_sys/icon0.png", "launcher/icon0.png")) {
+    perror("install launcher");
+    return -1;
+  }
+  if((err = install_title())) {
+    printf("install launcher title: 0x%08X\n", err);
+    return -1;
+  }
+#endif
+  return 0;
+}
 
 void
 platform_init(void) {

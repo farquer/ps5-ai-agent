@@ -181,6 +181,7 @@ def run(tmp, data, cert):
     check("missing asset", 404, api("/nope.js", method="GET", body="")[0])
     check("embedded skill not served", 404, api("/skills/ps5-app-localization/SKILL.md", method="GET", body="")[0])
     check("CA bundle not served", 404, api("/cacert.pem", method="GET", body="")[0])
+    check("launcher metadata not served", 404, api("/launcher/param.json", method="GET", body="")[0])
 
     base = {"provider": "DeepSeek", "key": KEY, "model": "m", "instruction": "x", "content": "y"}
     check("wrong method", 403, api("/api/edit", base, method="GET")[0])

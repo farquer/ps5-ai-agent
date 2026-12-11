@@ -8,6 +8,8 @@
 #define AGENT_PORT 3010
 #define AGENT_PORT_STR "3010"
 #define AGENT_DATA_DIR "/data/homebrew/ps5-ai-agent"
+#define LAUNCHER_TITLE_ID "AIAG03010"
+#define LAUNCHER_DIR "/user/app/" LAUNCHER_TITLE_ID
 #define REQUEST_MAX (8 << 20)
 #define PROVIDER_RESPONSE_MAX (8 << 20)
 
@@ -67,5 +69,6 @@ int server_start(unsigned short port);
 
 void platform_init(void);
 void platform_notify(const char *fmt, ...);
+int platform_install_launcher(void);
 
 #endif

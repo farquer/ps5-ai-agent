@@ -28,8 +28,10 @@ types = [struct.unpack_from("<I", data, phoff + i * phentsize)[0] for i in range
 check("has PT_DYNAMIC", 2 in types)
 check("no PT_INTERP", 3 not in types)
 for marker in [b"PS5 AI Agent", b"api.anthropic.com", b"open.bigmodel.cn", b"BEGIN CERTIFICATE",
-               b"name: ps5-app-localization", b"<!doctype html>", b"/data/homebrew/ps5-ai-agent"]:
+               b"name: ps5-app-localization", b"<!doctype html>", b"/data/homebrew/ps5-ai-agent",
+               b'"titleId": "AIAG03010"', b"/user/app/AIAG03010"]:
     check("embeds " + marker.decode(), marker in data)
+check("embeds launcher icon", b"\x89PNG\r\n\x1a\n" in data)
 check("no host-only proxy support", b"HTTPS_PROXY" not in data and b"SSL_CERT_FILE" not in data)
 PY
 
@@ -50,7 +52,7 @@ for s in secs:
 PY
 )"
 echo "DT_NEEDED: $(echo ${needed})"
-for lib in libkernel_web libSceLibcInternal libSceNet; do
+for lib in libkernel_web libSceLibcInternal libSceNet libSceAppInstUtil; do
   grep -q "^${lib}" <<<"${needed}" || fail "missing DT_NEEDED ${lib}"
   pass "links ${lib}"
 done

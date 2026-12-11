@@ -14,9 +14,9 @@ endif
 SRCS    := src/main.c src/server.c src/api.c src/https.c src/profile.c src/entropy.c src/platform.c \
            gen/assets.c .deps/src/cJSON/cJSON.c
 HEADERS := $(wildcard src/*.h)
-ASSETS  := $(sort $(wildcard web/*)) $(wildcard skills/*/SKILL.md)
+ASSETS  := $(sort $(wildcard web/*)) $(wildcard skills/*/SKILL.md) launcher/param.json launcher/icon0.png
 ASSET_ENTRIES := $(foreach f,$(filter web/%,$(ASSETS)),/$(notdir $(f))=$(f)) \
-                 $(foreach f,$(filter skills/%,$(ASSETS)),$(f)=$(f)) cacert.pem=.deps/cache/cacert.pem
+                 $(foreach f,$(filter skills/% launcher/%,$(ASSETS)),$(f)=$(f)) cacert.pem=.deps/cache/cacert.pem
 
 CFLAGS_COMMON := -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections -std=gnu11 \
                  -Isrc -I.deps/src/cJSON -DVERSION_TAG=\"$(VERSION_TAG)\" \
@@ -58,7 +58,7 @@ gen/assets.c: scripts/gen-assets.py $(ASSETS) .deps/cache/cacert.pem
 
 $(BIN): $(PS5_OBJS)
 	@mkdir -p dist
-	$(CC) -flto=thin -Wl,--gc-sections -Wl,--strip-all -Wl,--build-id=md5 -o $@ $^ -L.deps/ps5/lib $(LIBS)
+	$(CC) -flto=thin -Wl,--gc-sections -Wl,--strip-all -Wl,--build-id=md5 -o $@ $^ -L.deps/ps5/lib $(LIBS) -lSceAppInstUtil
 
 $(HOST_BIN): $(HOST_OBJS)
 	@mkdir -p dist
