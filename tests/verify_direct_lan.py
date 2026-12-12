@@ -101,10 +101,28 @@ def check_direct(ip, origin):
     print("PASS exact direct Host and POST Origin, independent loopback API")
 
 
+def observed_source(target, source):
+    """Check the source as seen by the receiving socket before testing the policy."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.settimeout(2)
+        listener.bind((str(target), 0))
+        listener.listen(1)
+        with socket.create_connection(listener.getsockname(), timeout=2,
+                                      source_address=(str(source), 0)):
+            peer, address = listener.accept()
+            peer.close()
+            return ipaddress.IPv4Address(address[0])
+
+
 def check_subnet(interfaces, selected):
-    other = next((item for item in interfaces if item.ip not in selected.network), None)
+    candidates = [item for item in interfaces if item.ip not in selected.network]
+    other = next((item for item in candidates
+                  if observed_source(selected.ip, item.ip) == item.ip), None)
     if other is None:
-        print("SKIP cross-subnet source check (one local subnet)")
+        reason = "source rewritten by host routing" if candidates else "one local subnet"
+        if os.environ.get("REQUIRE_TWO_SUBNETS"):
+            raise AssertionError("Cannot verify cross-subnet isolation: " + reason)
+        print(f"SKIP cross-subnet source check ({reason})")
         return
     try:
         code, _ = request(str(selected.ip), "/", source=str(other.ip))
@@ -130,6 +148,7 @@ def exercise(data):
         info = wait_for_lan(proc, "ready" if interfaces else "waiting")
         assert info["lanMode"] == "direct"
         if not interfaces:
+            assert not os.environ.get("REQUIRE_TWO_SUBNETS"), "Missing private test networks"
             assert not info["lanUrl"]
             print("PASS no private IPv4, waiting with local access")
             print("SKIP direct HTTP and port recovery (requires an active private IPv4)")
