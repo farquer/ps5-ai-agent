@@ -6,12 +6,12 @@
 
 PS5 AI Agent is a bilingual file and status assistant built for PS5. The native C service, UI, skills and shortcut assets are bundled in one ELF. No companion service is needed. Model requests use the chosen provider's API over the internet. Saved API keys stay on the console and are never returned to the browser.
 
-**Hardware test candidate `v0.4.2-rc.4` for 13.60.** A user reported a missing shortcut and HTTP 404 on v0.4.1. The [test report](CONSOLE-TESTS.md) separates cross-compilation and desktop tests from pending hardware checks. Use the candidate ELF bundled with these instructions or build this source. The latest public release may still be v0.4.1.
+**Hardware test candidate `v0.4.2-rc.5` for 13.60.** A user reported a missing shortcut and HTTP 404 on v0.4.1. The [test report](CONSOLE-TESTS.md) separates cross-compilation and desktop tests from pending hardware checks. Use the candidate ELF bundled with these instructions or build this source. The latest public release may still be v0.4.1.
 
 ## Run on the PS5
 
 1. Check `ps5-ai-agent.elf` against `ps5-ai-agent.elf.sha256`. In the directory containing both files, run `sha256sum -c ps5-ai-agent.elf.sha256` or `shasum -a 256 -c ps5-ai-agent.elf.sha256`. Use the PS5 file, never the Linux build.
-2. Load this file once with your existing payload manager. Look for `PS5 AI Agent v0.4.2-rc.4` and `Starting`, followed by `Open http://127.0.0.1:3010` once local HTTP is ready. No account or model key is needed to open the app.
+2. Load this file once with your existing payload manager. Look for `PS5 AI Agent v0.4.2-rc.5` and `Starting`, followed by `Open http://127.0.0.1:3010` once local HTTP is ready. No account or model key is needed to open the app.
 3. Open **Media → PS5 AI Agent** on the console. The shortcut opens `http://127.0.0.1:3010/` while the payload runs. Load it again after rebooting. Under **Settings → Connection and startup**, check the platform, version and listener status.
 
 ### Open from a phone, tablet or computer
@@ -36,7 +36,7 @@ On the console, choose **Assistant → Read status and inventory → Create and 
 
 Check `/data/homebrew/ps5-ai-agent/startup.log` **before restarting**. Each launch replaces it if the data directory is writable. The log records the version, HTTP bind result, LAN address and Media registration. If missing, check the loader result, checksum and data directory access. A busy loopback port is retried every five seconds. Provider TLS is initialized when a model request needs it. The LAN listener retries independently of the local UI.
 
-- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.4.2-rc.4`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
+- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.4.2-rc.5`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
 - The root should return HTTP 200. Even unknown routes carry `X-PS5-AI-Agent` in this build. A 404 alone cannot identify which server or path answered the v0.4.1 request.
 - `local=retrying` indicates a failed bind. `shortcut=failed` requires the registration error from the log. `launcher.registered` records previous registration success only. If the log says `Media shortcut previously registered` but the tile is absent, remove only that receipt from the project data directory, then restart to request registration again.
 - Only for optional WorkBuddy HTTPS, `key_permissions` means check the private file and mode. `certificate_ip_mismatch` means the address differs from the certificate. For `key_mismatch` or `client_ca_invalid` recheck the complete matching set. For `certificate_time` check the console clock and certificate dates. For `bind` check the assigned IP and port availability.
@@ -219,7 +219,7 @@ The original Go implementation (`main.go`, `storage.go`) remains for Linux and d
 ```sh
 go test -count=1 ./...
 mkdir -p dist
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/ps5-ai-agent-linux-amd64.elf .
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -o dist/ps5-ai-agent-linux-amd64.elf .
 PS5_AI_AGENT_DATA_DIR="$HOME/.local/share/ps5-ai-agent" ./dist/ps5-ai-agent-linux-amd64.elf
 ```
 
@@ -235,12 +235,12 @@ Project code is licensed under MIT. The bundled WorkBuddy browser SDK includes T
 
 PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进一个 PS5 原生 ELF。主机独立运行，无需电脑常驻。生成草稿时通过互联网请求所选模型服务。保存的 Key 留在主机上，浏览器只能读到配置状态和模型名。
 
-**本次供 13.60 复测的版本为 `v0.4.2-rc.4`。** 目前实机反馈来自 v0.4.1，加载后未见图标、访问返回 404。请使用配套 ELF 或从当前源码构建。GitHub 最新稳定版可能仍是 v0.4.1。[逐项测试与实机验收表](CONSOLE-TESTS.md)区分了已验证内容和待实机验证项。
+**本次供 13.60 复测的版本为 `v0.4.2-rc.5`。** 目前实机反馈来自 v0.4.1，加载后未见图标、访问返回 404。请使用配套 ELF 或从当前源码构建。GitHub 最新稳定版可能仍是 v0.4.1。[逐项测试与实机验收表](CONSOLE-TESTS.md)区分了已验证内容和待实机验证项。
 
 ### 在 PS5 上运行
 
 1. 在 `ps5-ai-agent.elf` 及同名 `.sha256` 所在目录执行 `sha256sum -c ps5-ai-agent.elf.sha256`。macOS 可用 `shasum -a 256 -c ps5-ai-agent.elf.sha256`。选择 PS5 版，文件名不含 `linux`。
-2. 在现有 Payload Manager 中加载这份 ELF 一次。预期先看到 `PS5 AI Agent v0.4.2-rc.4` 和 `Starting`，本机监听正常后显示 `Open http://127.0.0.1:3010`。打开网页不需要账号或模型 Key。
+2. 在现有 Payload Manager 中加载这份 ELF 一次。预期先看到 `PS5 AI Agent v0.4.2-rc.5` 和 `Starting`，本机监听正常后显示 `Open http://127.0.0.1:3010`。打开网页不需要账号或模型 Key。
 3. 在 PS5 主屏「媒体」打开「PS5 AI 助手」或「PS5 AI Agent」。快捷方式指向 `http://127.0.0.1:3010/`，仅在服务运行时有效。重启主机后需先重新加载 ELF。进入「设置 → 连接与启动状态」，核对平台、版本和各入口状态。
 
 ### 手机、平板和电脑直连
@@ -265,7 +265,7 @@ PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进�
 
 重新加载前先保留 `/data/homebrew/ps5-ai-agent/startup.log`。数据目录可写时，每次启动都会替换日志，记录版本、HTTP 监听、局域网地址和媒体入口注册结果。无日志时核对加载器结果、校验和及数据目录权限。本机端口绑定失败每 5 秒重试。模型 TLS 按需初始化。局域网监听和本机页面独立重试。
 
-- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2-rc.4`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
+- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2-rc.5`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
 - 首页应返回 HTTP 200。这个版本即使遇到未知路径也会附带 `X-PS5-AI-Agent` 响应头。仅凭 v0.4.1 的 404 无法判断当时响应的是哪个服务和路径。
 - `local=retrying` 表示本机监听失败。`shortcut=failed` 时查看日志里的注册错误码。`launcher.registered` 仅记录此前注册成功。若日志显示 `Media shortcut previously registered` 而媒体页无图标，可只移除数据目录下这个标记文件，再启动服务请求重新注册。
 - 仅限可选的 WorkBuddy HTTPS 模式。`key_permissions` 时检查私钥文件及权限。`certificate_ip_mismatch` 时核对证书和 IP。`key_mismatch`、`client_ca_invalid` 时核对五个配对文件是否齐全并来自同一批。`certificate_time` 时检查主机时间与证书有效期。`bind` 时检查主机网卡地址和端口占用。

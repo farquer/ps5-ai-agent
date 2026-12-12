@@ -1,8 +1,8 @@
-# PS5 AI Agent v0.4.2-rc.4 验收记录
+# PS5 AI Agent v0.4.2-rc.5 验收记录
 
 **结论为可以进入 13.60 实机复测，尚未达到实机验收通过。** 用户在 PS5 上测试过的版本只有 v0.4.1，反馈为用 Payload Manager 加载后没有明显反应、无图标、访问 3010 得到 404。云端没有这台主机、真实手机或付费模型账号。
 
-云端 Clang 20 构建的 `ps5-ai-agent.elf` 为 1,084,472 字节，SHA-256 为 `a56b7809fbbd7673b7f6473454583a4ee96835873344294f76fef9355d14a829`。GitHub Actions 使用 Clang 18，发布附件以对应的 SHA-256 校验文件为准。不要和 v0.4.1 的 952,120 字节附件或桌面 Linux ELF 混用。
+云端 Clang 20 构建的 `ps5-ai-agent.elf` 为 1,084,472 字节，SHA-256 为 `f943bc64f002f4b53253c770b97e2c7842e60079fa4c4c79d0293d6f302115cf`。GitHub Actions 使用 Clang 18，发布附件以对应的 SHA-256 校验文件为准。不要和 v0.4.1 的 952,120 字节附件或桌面 Linux ELF 混用。
 
 ## 实机验收顺序
 
@@ -10,10 +10,10 @@
 
 | 测试内容 | 测试步骤 | 通过条件 | 实机结果 |
 |---|---|---|---|
-| 1. 加载与版本 | 核对 SHA-256，使用现有 Payload Manager 加载本包的 ELF 一次 | 看到 `PS5 AI Agent v0.4.2-rc.4`、`Starting` 和 `Open http://127.0.0.1:3010`。也可通过日志确认程序是否已进入启动流程 | 待测 |
+| 1. 加载与版本 | 核对 SHA-256，使用现有 Payload Manager 加载本包的 ELF 一次 | 看到 `PS5 AI Agent v0.4.2-rc.5`、`Starting` 和 `Open http://127.0.0.1:3010`。也可通过日志确认程序是否已进入启动流程 | 待测 |
 | 2. 启动日志 | File Manager 打开 `/data/homebrew/ps5-ai-agent/startup.log` | 出现本次版本、`Local HTTP listening`、`Checking Media shortcut AIAG03010` 和注册结果。取得内网 IPv4 后应提示 `LAN: http://<主机IPv4>:3010` | 待测 |
 | 3. 媒体页入口 | 在「媒体」找「PS5 AI 助手」或「PS5 AI Agent」，用手柄打开 | 首页显示 PS5 和候选版本，能切换页面。手柄焦点、文字输入、滚动和返回正常 | 待测 |
-| 4. 入口确认 | 在主机「设置 → 连接与启动状态」点状态 JSON。也可在本机浏览器访问 `http://127.0.0.1:3010/api/status` | `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2-rc.4`、`local=ready`、`shortcut=registered` 或之前已登记的 `shortcut=cached`。内网就绪时 `lanMode=direct`、`lan=ready`，`lanUrl` 为本机的内网 HTTP 地址 | 待测 |
+| 4. 入口确认 | 在主机「设置 → 连接与启动状态」点状态 JSON。也可在本机浏览器访问 `http://127.0.0.1:3010/api/status` | `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2-rc.5`、`local=ready`、`shortcut=registered` 或之前已登记的 `shortcut=cached`。内网就绪时 `lanMode=direct`、`lan=ready`，`lanUrl` 为本机的内网 HTTP 地址 | 待测 |
 | 5. 纯本地改文件 | 读取主机状态和目录，点击「创建测试文件并打开」。已存在时选择 `workspace/agent-sample.ini`。将 `title=Start` 改为 `title=Test`，先拒绝再重新预览并批准 | 拒绝后磁盘不变，批准后重新打开文件可见 `Test`。无需模型、电脑或证书 | 待测 |
 | 6. 手机直连 | 在同一子网用手机的无痕窗口打开 `http://<主机IPv4>:3010/` 和 `http://<主机IPv4>:3010/api/status`，再换一台设备访问 | 直接加载首页和状态，免配对、密码和证书。版本与 PS5 本机相同，设置页显示直连地址 | 待测 |
 | 7. 模型与保存 | 在主机页面配置一个可用的供应商 API Key，保存模型，刷新或切换到直连手机。重新启动服务后再打开 | 显示已配置和相同模型，Key 输入框不回显。模型列表或有效模型请求成功。实际调用可能计费 | 待测 |
@@ -120,7 +120,7 @@
 | 44 | `links libSceNet` | 通过 |
 | 45 | `links libSceAppInstUtil` | 通过 |
 | 46 | `size 1084472 bytes` | 通过 |
-| 47 | `sha256 a56b7809fbbd7673b7f6473454583a4ee96835873344294f76fef9355d14a829` | 通过 |
+| 47 | `sha256 f943bc64f002f4b53253c770b97e2c7842e60079fa4c4c79d0293d6f302115cf` | 通过 |
 
 ### 启动与媒体图标
 
