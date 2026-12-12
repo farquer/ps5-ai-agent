@@ -1,0 +1,33 @@
+#policyPanel input[type=text]{width:100%}
+#policyPanel button,#providerTest button,#memory button{margin:.3rem .25rem .3rem 0}
+#policyPanel input[type=checkbox],#memory input[type=checkbox]{width:1.2rem;height:1.2rem;vertical-align:middle;accent-color:var(--accent)}
+#chatTranscript{max-height:26rem;overflow:auto}
+#chatTranscript>div{border-left:.2rem solid var(--accent);padding:.3rem 1rem;margin:.7rem 0;background:var(--bg)}
+#chatTranscript pre{font:inherit;margin:.45rem 0;overflow-wrap:anywhere}
+#policyPanel p,#providerTest p,#memory p,#memory h2{overflow-wrap:anywhere}
+#providerHealth,#policyState,#memoryStatus{color:var(--accent)}
+button:disabled{cursor:default;opacity:.6}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media(max-width:700px){
+  nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.22rem;padding:.4rem}
+  nav button{font-size:.86rem;line-height:1.25;padding:.42rem .18rem;min-height:2.65rem;white-space:normal;overflow-wrap:anywhere}
+  article{padding:1rem}
+  header{gap:1rem}
+  header strong{font-size:1.15rem}
+  header span{font-size:.8rem;text-align:right}
+  h1{font-size:1.5rem}
+  button{max-width:100%;overflow-wrap:anywhere}
+}
+
+/* PlayStation WebKit may leave controller focus invisible with :focus-visible. */
+.ps5-browser button:focus,.ps5-browser a:focus,.ps5-browser input:focus,
+.ps5-browser textarea:focus,.ps5-browser select:focus,.ps5-browser summary:focus,
+.ps5-browser [tabindex]:focus{outline:3px solid var(--accent);outline-offset:3px}
+.ps5-browser #filename,.ps5-browser #updateStorage{overflow-wrap:anywhere;word-break:break-word}
+.ps5-browser #updateStorage{white-space:pre-wrap}
+@media(min-width:960px){
+  html.ps5-browser{font-size:20px;-webkit-text-size-adjust:100%}
+  .ps5-browser button,.ps5-browser select,.ps5-browser input:not([type=checkbox]){min-height:54px}
+  .ps5-browser button{min-width:96px;max-width:100%;white-space:normal}
+  .ps5-browser .layout{grid-template-columns:13rem minmax(0,1fr)}
+}

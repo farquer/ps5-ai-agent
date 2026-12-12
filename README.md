@@ -2,16 +2,16 @@
 
 <img src="assets/icon.png" width="144" height="144" alt="AI agent robot beside a PS5 console">
 
-[简体中文](#简体中文) · [Latest release](https://github.com/farquer/ps5-ai-agent/releases/latest) · [PS5 acceptance checklist](CONSOLE-TESTS.md) · [Linux ELF test report](TEST-RESULTS.md)
+[简体中文](#简体中文) · [PS5 implementation evidence](PS5-REFERENCES.md) · [Simulation report and device checklist](SIMULATION-TESTS.md) · [Latest stable release](https://github.com/farquer/ps5-ai-agent/releases/latest) · [Linux ELF test report](TEST-RESULTS.md)
 
 PS5 AI Agent is a bilingual file and status assistant built for PS5. The native C service, UI, skills and shortcut assets are bundled in one ELF. No companion service is needed. Model requests use the chosen provider's API over the internet. Saved API keys stay on the console and are never returned to the browser.
 
-**Stable release [v0.4.2](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.4.2).** Download the [PS5 ELF](https://github.com/farquer/ps5-ai-agent/releases/download/v0.4.2/ps5-ai-agent.elf) and its [SHA-256 file](https://github.com/farquer/ps5-ai-agent/releases/download/v0.4.2/ps5-ai-agent.elf.sha256) together. Testing on a PS5 running 13.60 is still pending. The [test report](CONSOLE-TESTS.md) includes a console checklist and troubleshooting steps for the missing Media shortcut and HTTP 404 reported on v0.4.1.
+**[Download v0.5.0](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.0)** and its matching SHA-256 file. This release targets PS5 13.60. Console testing is pending. See the [simulation report and device checklist](SIMULATION-TESTS.md) and [earlier v0.4.2 results](CONSOLE-TESTS.md).
 
 ## Run on the PS5
 
 1. Check `ps5-ai-agent.elf` against `ps5-ai-agent.elf.sha256`. In the directory containing both files, run `sha256sum -c ps5-ai-agent.elf.sha256` or `shasum -a 256 -c ps5-ai-agent.elf.sha256`. Use the PS5 file, never the Linux build.
-2. Load this file once with your existing payload manager. Look for `PS5 AI Agent v0.4.2` and `Starting`, followed by `Open http://127.0.0.1:3010` once local HTTP is ready. No account or model key is needed to open the app.
+2. Load the PS5 ELF once in your existing payload manager. Startup begins in `startup.log`. Once listening, the service requests a version and loopback URL notice. A bind failure triggers a retry notice. On a connected private network the service also requests a notification showing the phone URL. The PS5 may suppress or coalesce system notifications. There is no interactive debug dialog. Check `startup.log` and `/api/status` even if no notice appears.
 3. Open **Media → PS5 AI Agent** on the console. The shortcut opens `http://127.0.0.1:3010/` while the payload runs. Load it again after rebooting. Under **Settings → Connection and startup**, check the platform, version and listener status.
 
 ### Open from a phone, tablet or computer
@@ -22,7 +22,7 @@ Load the ELF, then open **`http://<PS5-IP>:3010/`** in a browser on the same sub
 - **Use a trusted private network only.** Anyone on that subnet who can reach the service can read authorized files and backups, approve writes, change model settings and spend model credits. Approval is an editing step, not proof of identity. HTTP is unencrypted. Saved keys are never returned to browsers, but a key typed on a phone travels to the PS5 in plaintext. Enter keys on the console when possible. Do not forward port 3010.
 - To limit access to the console, create `/data/homebrew/ps5-ai-agent/lan/disabled` and reload the payload. Remove that file and reload to enable direct access. [WorkBuddy Cloud sign-in](WORKBUDDY.md) is optional and requires switching the LAN listener to HTTPS. The nine API-key providers work in direct mode.
 
-App data, logs, workspace and provider profiles live under `/data/homebrew/ps5-ai-agent/`. PS5 shortcut files are the exception. The service checks the title ID `AIAG03010`, Media category, default title, local URL and 512×512 PNG chunks and checksums in `/user/app/AIAG03010/sce_sys/`. It restores missing or empty files and backs up incompatible nonempty files as `param.json.1.bak` or `icon0.png.1.bak` in the app data directory before replacing them. Backup failure preserves the original. Valid custom titles and compatible icons survive. Registration failures are retried on the next start.
+App data, logs, workspace and provider profiles live under `/data/homebrew/ps5-ai-agent/`. PS5 shortcut files are the exception. The service checks the title ID `AIAG03010`, Media category, default title, local URL and 512×512 PNG chunks and checksums in `/user/app/AIAG03010/sce_sys/`. It restores missing or empty files and backs up incompatible nonempty files as `param.json.1.bak` or `icon0.png.1.bak` in the app data directory before replacing them. Backup failure preserves the original. Valid custom titles and compatible icons survive. Registration failures are retried on the next start. A manifest with a different title ID is left alone even if a receipt exists.
 
 ### First local edit and recovery
 
@@ -32,15 +32,46 @@ On the console, choose **Assistant → Read status and inventory → Create and 
 2. Review again and allow one write. Reopen to verify `Test` on disk.
 3. Select **Preview previous version** and check the exact destination and both versions. Approve once to restore `Start`. The version just replaced becomes the next recovery point, even across a service restart.
 
+**Console browser.** Use the direction keys and select a control to open it. The PlayStation layout avoids browser file pickers, clipboard buttons and downloads. Use console files directly, enter skills as text, inspect diagnostic JSON inline and check the paths of verified staged releases. To use a browser file or save a download, open the same service on a phone or computer. Use that device for Cursor or Doubao Work manual transfer. The browser type only changes presentation.
+
+**After rest mode.** If the process survives, a resume signal or a sleep interval exceeding ten seconds triggers a listener refresh, even with the same IP. Detection also revokes temporary file-write grants. Check `/api/status` after reconnecting. A process that was stopped by the loader requires a fresh load.
+
 ### Missing shortcut or HTTP 404
 
 Check `/data/homebrew/ps5-ai-agent/startup.log` **before restarting**. Each launch replaces it if the data directory is writable. The log records the version, HTTP bind result, LAN address and Media registration. If missing, check the loader result, checksum and data directory access. A busy loopback port is retried every five seconds. Provider TLS is initialized when a model request needs it. The LAN listener retries independently of the local UI.
 
-- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.4.2`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
+- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.5.0`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
 - The root should return HTTP 200. Even unknown routes carry `X-PS5-AI-Agent` in this build. A 404 alone cannot identify which server or path answered the v0.4.1 request.
-- `local=retrying` indicates a failed bind. `shortcut=failed` requires the registration error from the log. `launcher.registered` records previous registration success only. If the log says `Media shortcut previously registered` but the tile is absent, remove only that receipt from the project data directory, then restart to request registration again.
+- `local=retrying` means the listener could not bind. Initial Media registration waits for loopback 3010. If another service owns that address, a previous tile could open that service. Confirm the service ID before entering any key. For `shortcut=failed`, look for the installer result in the log. `launcher.registered` only records an earlier success. If you can open the loopback UI and the tile is missing, use **Diagnostics** to review the launcher and confirm a retry for `AIAG03010`. A single-title installer may be unavailable. When the loopback UI is inaccessible, remove only the `launcher.registered` receipt from this project's data directory and reload to request registration again.
 - Only for optional WorkBuddy HTTPS, `key_permissions` means check the private file and mode. `certificate_ip_mismatch` means the address differs from the certificate. For `key_mismatch` or `client_ca_invalid` recheck the complete matching set. For `certificate_time` check the console clock and certificate dates. For `bind` check the assigned IP and port availability.
 
+
+## Using the new native tools
+
+| Goal | Steps and limits |
+| --- | --- |
+| Inspect startup | Open **Diagnostics**. Check stage times and codes, listener states, registration and storage permissions. The trend panel samples available CPU and SoC temperatures, free space, uptime and IPv4 status every 15 seconds while visible. It keeps 40 points in this tab. The downloadable JSON uses selected fields and excludes IPs, file contents and keys. The raw startup log may contain the LAN IP. |
+| Verify a model | In **Models**, select a provider and enter a key or reuse one saved on the console. Check the catalog first. A listed model can still reject generation. The second button sends a fixed short request, measures latency and can incur a charge. It sends no chat, notes or files. |
+| Chat without opening a file | Use **Chat & memory**. The chat has no system actions. A separate per-send checkbox attaches the displayed notes and recent turns. Otherwise each question stands alone. |
+| Keep context | Save project notes and response preferences explicitly. Recording future turns requires opting in and saving. Up to 12 turns are kept within 128 KiB. Only complete turns are stored. The input limits in UTF-8 bytes are 4,096 for project or question, 2,048 for preferences and 16,384 per recorded answer. An oversized or rejected save leaves the last saved data in place. |
+| Find, analyze or edit files | In **Files**, refresh and search the authorized inventory. Select up to six text files for joint review or individual drafts. Check the transmission preview before sending. Joint analysis uses numbered files and a 1 MiB combined input limit. Compare each change and approve each write separately. A conflicting edit stops that write. A batch is not a single transaction. |
+| Restore and review activity | Open a file’s versions, preview the selected version, then confirm. The newest backup and up to four older versions are retained per target. The activity view shows the most recent accessible operations from a 100-entry audit, including failures. It stores identifiers, timestamps and results without file text. |
+| Limit access | On the PS5 loopback page, use **Settings** to limit the scope and relative folder, make files read-only or disable model requests. Use `games/translations` under Workspace or `Example/settings` under Authorized apps. Existing grants still apply. Save before temporarily allowing one successful write or a 30-minute session. Revoke at any time. Temporary access ends on restart or after 30 minutes at the latest. All connected clients share the grant. |
+| Manage skills | Open **Skills** to inspect text, enable, disable, preview, update or reset a skill. Import UTF-8 Markdown with the four-line header below, a nonempty body and a total size of at most 16 KiB. Up to eight additional IDs beginning with `user-` are accepted. Review the full prompt before applying it locally. No scripts or shell commands are executed. |
+| Verify a release | Use **Updates** to fetch the official stable release metadata and SHA-256. Download the ELF or select a matching local file. Before the first successful metadata check in a process, the bundled reference covers only the official v0.4.2 artifact. Check online first to verify the v0.5.0 asset in the UI. |
+| Keep a fallback | Confirm staging on the PS5. The service keeps two verified staged releases under `updates/`. The previous slot holds the last staged release, which can differ from the currently running ELF. Save the desired file, independently verify the digest and load it manually through your existing manager. A failed check never launches a binary. Refresh model IDs separately under **Models**. |
+
+```markdown
+---
+name: user-menu-review
+description: Review translated menu labels
+---
+Review the provided labels, preserve placeholders and report inconsistent translations.
+```
+
+**Data and trust.** The project data directory contains `policy.json`, `memory.json`, `skills/`, `backups/`, `history/` (including `audit.json`) and `updates/`. Saved notes and recorded chats are plaintext and shared with **every client that can reach the service**. Keep credentials out of the notebook. Common credential markers are rejected, but that check is incomplete. Turning recording off and saving erases the stored turns. **Erase all memory** also removes saved notes. Another tab can still hold a previously loaded copy.
+
+File policy narrows access to authorized file operations. Profile management and shared notes are separate. Only a loopback request can change the console policy, enable or install skills, retry the Media shortcut or stage an ELF. The default direct HTTP listener has no per-user authentication. A client can submit its own approval, and model restrictions cannot retract data that someone already read. Use a trusted subnet.
 ## Build the PS5 ELF
 
 The build runs on macOS or Linux (x86-64 or arm64).
@@ -125,14 +156,14 @@ The same C sources build for the host so the payload can be tested without a con
 
 ```sh
 make host          # dist/ps5-ai-agent-host
-make test-host     # tests/verify_native.py + tests/verify_startup.py
+make test-host     # native API, startup, notification and registration checks
 ```
 
 `tests/verify_native.py` starts the host binary with a temporary data directory, routes provider traffic through a local CONNECT proxy to an HTTPS fixture trusted through `SSL_CERT_FILE` (supported only in desktop builds), and checks console tools alongside the existing regression cases for static assets, origin, host and content-type rejection, input limits, header injection, all nine providers (models, edit and request shape), skill injection, chunked responses, provider errors, file permissions, restart persistence and rejection of an untrusted certificate. Run `python3 tests/verify_direct_lan.py` after the host build to test direct access or `python3 tests/verify_lan.py` for optional mutual TLS. The separate Playwright suite in `tests/verify_elf.py` exercises the committed Go executable.
 
 ### Full integration check
 
-Run `make test-integration` with both 3010 listeners free. It runs the C API and launcher tests, telemetry, direct HTTP, optional mutual TLS, WorkBuddy SDK tests, offline first-run and mobile browser flows in order. Install Linux iproute2, Node 20+, OpenSSL 3 and Python Playwright first. The example uses the Chromium installed on the build machine.
+Run `make test-integration` with both 3010 listeners free. It covers the C API, launcher, notifications, telemetry, direct HTTP, optional mutual TLS, WorkBuddy, offline setup, file history, policies, skills, updates, phone and PlayStation browser layouts and USB handling. Install Linux iproute2, Node 20+, OpenSSL 3 and Python Playwright first. The example uses the Chromium installed on the build machine.
 
 ```sh
 python3 -m venv /tmp/ps5-agent-tests
@@ -144,7 +175,23 @@ make test-integration
 
 The native desktop build also enables direct LAN access by default. Use a trusted test network with a private IPv4 address and isolated fixture data. Only temporary identities and local or intercepted provider responses are used. Test the separate Go executable as described below.
 
+For Linux fault and endurance tests, use the C host build, GNU ld, `/proc`, a private IPv4 interface and a free port 3010. Run suites serially. For two-subnet coverage, set `REQUIRE_TWO_SUBNETS=1` on a host with two local private subnets. Model traffic in these tests uses fixtures. No paid key is required.
+
+```sh
+make test-sanitize                       # Linux host with ASan + UBSan, without exit-time leak detection
+make test-reliability                    # resume, entropy, clock, storage, provider faults, startup, contention and LAN
+make test-reliability SOAK_SECONDS=86400 # optional additional 24 hours of real elapsed time
+# Optional Debian WebKitGTK smoke test with python3-gi, gir1.2-webkit2-4.1, libxtst6, xauth and xvfb
+xvfb-run -a -s '-screen 0 1920x1080x24' /usr/bin/python3 tests/verify_webkit.py
+```
+
+For optional online source checks run `python3 tests/verify_references.py`. To test the live GitHub release, run `make host` and `python3 tests/verify_release_online.py`. It downloads, verifies, stages and reads back the latest stable ELF in a temporary directory with LAN disabled. The file is never executed. See the [review and fan parser comparison](PS5-REFERENCES.md#reproduce-the-comparison).
+
+The accelerated day changes only the permission clock of a test binary. It cannot measure a day of real uptime, thermal behavior or power interruptions. Interrupted file writes can leave hidden `.agent-*` temporary files. These are ignored to avoid deleting unrelated files. Inspect them offline before deciding whether to remove them.
+
 ## Edit a file
+
+On PS5, use **Open selected file** and approve writing back to the authorized path. The four steps below cover importing a separate file on a phone or computer.
 
 1. Open **Models**, select a provider and enter an API key. Refresh the model list or enter an exact model ID. Save the key and model to keep them on the console.
 2. Open **Assistant** and select a UTF-8 text file up to 1 MiB. You can edit the draft directly.
@@ -153,7 +200,7 @@ The native desktop build also enables direct LAN access by default. Use a truste
 
 ## Console tools in the native service
 
-[Console integration test results](CONSOLE-TESTS.md)
+[Current simulation and console test plan](SIMULATION-TESTS.md)
 
 In **Assistant → Read status and inventory**, the console reads its sensors and scans its workspace. The snapshot includes the console model, firmware, app-reported system version, uptime, CPU and SoC sensor 0 temperatures, fan duty, available bytes on the workspace volume, and files ordered by size. A missing reading appears as **Unavailable**. Select **Use snapshot with AI** to inspect the exact data and ask a question. The request goes to the selected provider when you approve sending it.
 
@@ -162,10 +209,10 @@ In **Assistant → Read status and inventory**, the console reads its sensors an
 | Authorize a workspace file | Place the file or its folder under `/data/homebrew/ps5-ai-agent/workspace/` and refresh. The first inventory creates this directory. The scan includes up to 1,024 directory entries and 12 nested levels. A partial scan is labelled. |
 | Authorize an existing app configuration in place | In File Manager, create `/data/homebrew/ps5-ai-agent/console-files.txt`. Put one path relative to `/data/homebrew/` on each line, for example `my-app/config/settings.ini`. Refresh the inventory and select the displayed absolute path. Remove the line to revoke access. The service reads the first 64 lines, accepts lists up to 64 KiB, and requires group/other write permission to be off (e.g. mode 0644). The agent’s own directories are excluded. |
 | Edit a console file | Select the entry, choose **Open selected file**, then edit or request an AI draft. Review the original and proposal. **Allow once and write back** replaces the existing file and rereads the result. If the source changed, reopen it. **Reject** leaves the original intact. |
-| Edit fan settings | With an existing `fan_control.ini`, the first available USB slot from `/mnt/usb0` to `/mnt/usb7` takes priority, followed by `/data/fan_control.ini`. The selector shows the resolved path. Edit, for example, `show_status=1`. The running **ps5-fan-control** app reads the file on its next polling interval. The agent verifies the file contents. The fan app applies them. |
+| Edit fan settings | With an existing `fan_control.ini`, the first available USB slot from `/mnt/usb0` to `/mnt/usb7` takes priority, followed by `/data/fan_control.ini`. The selector shows the resolved path. Edit, for example, `show_status=1`. The agent verifies only the saved bytes. Check for a reload in **ps5-fan-control** separately. On recognized USB volumes the service skips a redundant mode change only when device, owner and permissions match. |
 | Keep a separate copy | **Choose text file** uses the browser file picker. An approved change downloads an `edited-` copy. |
 
-**Recovery and log review.** The service keeps one previous version per eligible path in `/data/homebrew/ps5-ai-agent/backups/` (`0700` directory, `0600` files). Backups contain plaintext and a target and content digest. Anyone authorized to read a target can also view its previous version. Revoking a grant blocks access through the API but leaves the backup on disk. If backup validation or staging fails, the edit is blocked. The backup and target are replaced separately. Power loss across two volumes cannot be handled as one atomic transaction. Restore checks the current revision, previous revision, grant and active path again. A 409 means to reopen and review again.
+**Recovery and log review.** The service keeps the newest previous version in `backups/` and up to four earlier revisions in `history/` (`0700` directory, `0600` files). Backups contain plaintext and a target and content digest. Anyone authorized to read a target can also view its available history. Revoking a grant blocks access through the API but leaves the backup on disk. If backup validation or staging fails, the edit is blocked. The backup and target are replaced separately. Power loss across two volumes cannot be handled as one atomic transaction. Restore checks the current revision, previous revision, grant and active path again. A 409 means to reopen and review again.
 
 Select **Review a file or log (read-only)** to ask about the original. Check for secrets before sending. Authorized `.log` files only allow analysis. The service rejects writes and restores to logs. The fan configuration shortcut proposes a change to `show_status` only. Approval and readback confirm the file contents. The live fan application must pick them up separately.
 
@@ -199,13 +246,13 @@ Endpoints are fixed in `src/api.c`. Mbed TLS verifies servers against the embedd
 
 **Settings** offers English, Simplified Chinese and system language, plus light, dark and system theme. Preferences are per browser. **Updates** checks the latest public GitHub release. Replacing the ELF is manual. **Models** refreshes the provider's catalog or accepts a model ID.
 
-The assistant can interpret a snapshot or draft an edit to one selected file. Sending content to the provider and writing back are separate decisions. The permission model covers individual approvals and explicit file grants. There is no general Netcatty rules engine, autonomous filesystem access, shell, or API to change PS5 power, display, account or network settings.
+The assistant can interpret a snapshot, discuss several selected files and draft individual edits. Sending input and applying changes require separate decisions. No general shell, autonomous filesystem access or arbitrary power, display, account or network settings are exposed. A chat response alone cannot write a file.
 
 ## Storage and security
 
 - Profiles are plaintext JSON protected by permissions: directories `0700`, files `0600`, written to a temporary file and renamed atomically. Files with wider permissions are refused.
 - Keys must not contain CR/LF and are limited to 8192 bytes. Requests are limited to 8 MiB, documents to 1 MiB and provider responses to 8 MiB.
-- Mbed TLS entropy comes from the kernel's `KERN_ARND` sysctl, falling back to `/dev/urandom`; TLS initialisation fails if neither is available.
+- Mbed TLS entropy comes from the kernel's `KERN_ARND` sysctl, with `/dev/random` as the PS5 fallback. Without either source TLS initialization fails.
 
 ## Limitations
 
@@ -235,12 +282,12 @@ Project code is licensed under MIT. The bundled WorkBuddy browser SDK includes T
 
 PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进一个 PS5 原生 ELF。主机独立运行，无需电脑常驻。生成草稿时通过互联网请求所选模型服务。保存的 Key 留在主机上，浏览器只能读到配置状态和模型名。
 
-**稳定版 [v0.4.2](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.4.2)**。请同时下载 [PS5 原生 ELF](https://github.com/farquer/ps5-ai-agent/releases/download/v0.4.2/ps5-ai-agent.elf) 和 [SHA-256 校验文件](https://github.com/farquer/ps5-ai-agent/releases/download/v0.4.2/ps5-ai-agent.elf.sha256)。PS5 13.60 实机仍待验证。[测试报告与实机验收表](CONSOLE-TESTS.md)包含 v0.4.1 上媒体图标缺失、访问返回 404 的排查步骤。
+**[下载 v0.5.0 正式版](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.0)** 和同一发行页的 SHA-256 校验文件。本版面向 PS5 13.60，实机验收待完成。[PS5 实现依据与逐项限制](PS5-REFERENCES.md#简体中文) · [模拟验证和实机清单](SIMULATION-TESTS.md) · [v0.4.2 历史记录](CONSOLE-TESTS.md)
 
 ### 在 PS5 上运行
 
 1. 在 `ps5-ai-agent.elf` 及同名 `.sha256` 所在目录执行 `sha256sum -c ps5-ai-agent.elf.sha256`。macOS 可用 `shasum -a 256 -c ps5-ai-agent.elf.sha256`。选择 PS5 版，文件名不含 `linux`。
-2. 在现有 Payload Manager 中加载这份 ELF 一次。预期先看到 `PS5 AI Agent v0.4.2` 和 `Starting`，本机监听正常后显示 `Open http://127.0.0.1:3010`。打开网页不需要账号或模型 Key。
+2. 用现有 Payload Manager 加载一次。最早的 `Starting` 只写入 `startup.log`。成功监听后请求系统显示版本和本机地址，局域网就绪时另报手机地址。端口绑定失败时请求显示重试提示。中文系统优先显示中文，语言接口不可用时回退英文。无需点击调试弹窗。通知可能被系统合并或隐藏，请同时检查 `startup.log` 和 `/api/status`。
 3. 在 PS5 主屏「媒体」打开「PS5 AI 助手」或「PS5 AI Agent」。快捷方式指向 `http://127.0.0.1:3010/`，仅在服务运行时有效。重启主机后需先重新加载 ELF。进入「设置 → 连接与启动状态」，核对平台、版本和各入口状态。
 
 ### 手机、平板和电脑直连
@@ -261,15 +308,38 @@ PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进�
 2. 再次预览并允许一次写回，重新打开核对 `Test`。
 3. 选择「预览恢复上一版」，核对目标和两个版本。允许一次恢复后应变回 `Start`。被替换的 `Test` 成为新的恢复点，服务重启后也能恢复。
 
+**主机浏览器。** 通过方向键移动焦点并选择控件。PlayStation 布局隐藏浏览器文件选择、剪贴板复制和下载操作。直接编辑已授权主机文件，使用文本输入技能，在页面查看诊断 JSON 与已核验版本的暂存路径。需要选取浏览器文件、保存下载或向 Cursor 或豆包工作手动传递文本时，使用手机或电脑打开同一服务。浏览器标识只影响界面。即使有历史登记记录，也不会覆盖明确属于其他应用的标题文件。
+
+**从待机恢复。** 进程留存时，如果收到恢复信号或检测到单次休眠间隔超过十秒，服务会重新建立监听，即使 IP 没变也会处理。检测到恢复时会撤销临时写权限。重连后检查 `/api/status`。进程已被结束时需要重新加载。
+
 ### 媒体页没有图标或访问出现 404
 
 重新加载前先保留 `/data/homebrew/ps5-ai-agent/startup.log`。数据目录可写时，每次启动都会替换日志，记录版本、HTTP 监听、局域网地址和媒体入口注册结果。无日志时核对加载器结果、校验和及数据目录权限。本机端口绑定失败每 5 秒重试。模型 TLS 按需初始化。局域网监听和本机页面独立重试。
 
-- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
+- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.5.0`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
 - 首页应返回 HTTP 200。这个版本即使遇到未知路径也会附带 `X-PS5-AI-Agent` 响应头。仅凭 v0.4.1 的 404 无法判断当时响应的是哪个服务和路径。
-- `local=retrying` 表示本机监听失败。`shortcut=failed` 时查看日志里的注册错误码。`launcher.registered` 仅记录此前注册成功。若日志显示 `Media shortcut previously registered` 而媒体页无图标，可只移除数据目录下这个标记文件，再启动服务请求重新注册。
+- `local=retrying` 表示本机监听失败。在成功监听回环 3010 前不新登记图标。旧图标仍可能打开占用该地址的其他服务，输入密钥前请核对服务标识。`shortcut=failed` 时检查日志中的注册错误码。`launcher.registered` 只表示曾登记成功。如果可以打开本机页面，进入「诊断」确认重试登记本项目的 `AIAG03010` 图标。系统可能不提供单应用登记接口。如果本机页面也打不开，可以只删除本项目目录下的 `launcher.registered` 回执，再重新加载。
 - 仅限可选的 WorkBuddy HTTPS 模式。`key_permissions` 时检查私钥文件及权限。`certificate_ip_mismatch` 时核对证书和 IP。`key_mismatch`、`client_ca_invalid` 时核对五个配对文件是否齐全并来自同一批。`certificate_time` 时检查主机时间与证书有效期。`bind` 时检查主机网卡地址和端口占用。
 
+
+### 新增功能与权限
+
+| 需求 | 操作和限制 |
+| --- | --- |
+| 检查启动与主机状态 | 打开「诊断」，查看各阶段耗时和错误码、本机和局域网监听、图标与目录权限。页面可见时每 15 秒采样 CPU、SoC 温度、剩余空间、运行时长和 IPv4 状态，当前标签页保留最近 40 次。导出的 JSON 过滤 IP、文件正文和密钥。原始日志可能含内网地址。 |
+| 检查模型 | 在「模型管理」输入密钥或使用 PS5 已保存的密钥。先验证目录权限，再按需发送固定短问题验证生成权限和延迟。生成测试可能计费，不附带聊天、项目资料或文件。 |
+| 独立聊天 | 进入「对话与记忆」，无需先选文件。默认只发送当前问题。每次勾选附加上下文后，才会带上当前显示的项目、偏好及最近对话。聊天本身不会执行系统操作。 |
+| 记忆 | 明确保存项目说明和偏好。勾选记录并保存后，才开始保存后续对话。最多 12 轮，总文件不超过 128 KiB。项目说明和单个问题各限 4096 字节，偏好限 2048 字节，单条保存的回答限 16384 字节，均按 UTF-8 计算。保存被拒时保留上次成功记录。 |
+| 多文件处理 | 在「文件管理」刷新并搜索已授权清单，最多选择 6 个文本文件。预览后按需联合分析或逐个生成修改草稿。联合分析只发送编号与正文，合计输入不超过 1 MiB。逐个比较和确认写回。某项冲突会阻止该项，先前成功的项目仍有效。 |
+| 历史与审计 | 从目标文件的版本列表选择任一可用备份，核对差异后恢复。每个目标最多保存 5 版。操作记录最多 100 条，按现有权限和目标状态过滤，可筛选失败操作，记录中不含文件正文。 |
+| 权限 | 用 PS5 本机页面进入「设置」，限制范围和相对目录，如工作区的 `games/translations` 或已授权应用的 `Example/settings`。只能收窄原有文件授权。可关闭模型请求或设置文件只读。保存只读策略后可以临时放行一次成功写入或 30 分钟，仍逐笔审批，可随时撤销。重启或 30 分钟到期后失效，所有已连接设备共享该授权。 |
+| 技能中心 | 查看技能正文、启停、导入、对照更新和恢复内置版本。按英文示例使用四行头部和非空正文，UTF-8 文件上限 16 KiB。可添加 8 个以 `user-` 开头的自定义技能。安装前在主机确认提示词，不执行脚本。 |
+| 核验更新 | 在「更新中心」查询官方稳定版及 SHA-256，下载或选择同版 ELF 检查。每次启动首次成功联网前只能用内置摘要核验官方 v0.4.2 附件。使用页面核验 v0.5.0 附件前请先联网检查更新。模型目录在「模型管理」单独刷新。 |
+| 暂存与回退 | 仅本机可确认暂存。`updates/` 保留最近两份核验后的暂存件，上一份取决于暂存记录，可能与正在运行的版本不同。选择需要的版本保存到设备，独立复核摘要，再用加载器手动加载。不会自动运行新版本。 |
+
+项目目录新增 `policy.json`、`memory.json`、`skills/`、`history/`（含 `audit.json`）和 `updates/`。备份继续保存在 `backups/`。**保存的记忆为明文，任何可连接本服务的设备都能查看和修改。** 请勿填写密钥，常见密钥格式检查无法覆盖所有敏感内容。取消记录并保存会清除已保存的对话。「清除全部记忆」还会清空项目说明和偏好。其他标签页已加载的副本可能仍在内存中。
+
+文件只读策略限制主机文件操作。模型配置和共享记忆分别管理。更改权限、启停或安装技能、图标重试和 ELF 暂存只允许通过本机回环地址确认。默认 HTTP 直连没有设备身份验证，同网段客户端可以自行提交审批。关闭模型请求无法收回其他设备已读取的数据，请只在可信网络使用。
 ### 构建 PS5 ELF
 
 可在 macOS 或 Linux（x86-64 / arm64）上构建。
@@ -321,11 +391,17 @@ export LLVM_CONFIG="$(brew --prefix llvm@18)/bin/llvm-config"
 
 ### 桌面构建与测试
 
-同一套 C 代码可编译为桌面版，无需主机即可测试：`make host` 生成 `dist/ps5-ai-agent-host`，`make test-host` 运行 `tests/verify_native.py` 和 `tests/verify_startup.py`。测试通过本地 CONNECT 代理把供应商流量导向 HTTPS 测试服务（证书经 `SSL_CERT_FILE` 信任，仅桌面版支持），覆盖主机工具以及原有回归项目，包括静态资源、来源/Host/内容类型拦截、输入上限、请求头注入、九家供应商的模型列表/编辑/请求结构、技能注入、分块响应、供应商错误、文件权限、重启后保留配置、拒绝不受信任证书。构建桌面 C 服务后，运行 `python3 tests/verify_lan.py` 验证配对流程。独立的 `tests/verify_elf.py` 用 Playwright 验证仓库中的 Go 可执行文件。
+同一套 C 代码可编译为桌面版，无需主机即可测试：`make host` 生成 `dist/ps5-ai-agent-host`，`make test-host` 运行原生接口、启动、通知和媒体登记的测试。测试通过本地 CONNECT 代理把供应商流量导向 HTTPS 测试服务（证书经 `SSL_CERT_FILE` 信任，仅桌面版支持），覆盖主机工具以及原有回归项目，包括静态资源、来源/Host/内容类型拦截、输入上限、请求头注入、九家供应商的模型列表/编辑/请求结构、技能注入、分块响应、供应商错误、文件权限、重启后保留配置、拒绝不受信任证书。构建桌面 C 服务后，运行 `python3 tests/verify_lan.py` 验证配对流程。独立的 `tests/verify_elf.py` 用 Playwright 验证仓库中的 Go 可执行文件。
 
 完整回归需要 Linux iproute2、Node 20+、OpenSSL 3、Python Playwright 和 Chromium。参考英文部分安装依赖，保持本机与非回环 IPv4 的 3010 端口空闲，执行 `make test-integration`。它依次运行原生 C 桌面服务、启动和媒体入口、读数、HTTP 直连、可选双向 TLS、WorkBuddy SDK、离线首次启动、手机页面和端到端授权流程。桌面 C 版也默认开启内网直连，请在可信的私有 IPv4 网络测试。外部供应商由测试服务模拟。Go 可执行文件另行测试。
 
+可选执行 `python3 tests/verify_references.py` 联网复核源码引用。执行 `make host` 后可用 `python3 tests/verify_release_online.py` 请求真实 GitHub 稳定版。该测试关闭局域网，在临时目录下载、核验、暂存并回读 ELF，全程不会执行下载的文件。对照上游风扇解析器的命令见[复现方法](PS5-REFERENCES.md#reproduce-the-comparison)。
+
+串行执行测试，保持 3010 空闲。`make test-sanitize` 用 ASan 和 UBSan 复测桌面 C 服务，不做退出时泄漏检查。`make test-reliability` 会验证唤醒恢复、随机源、模拟 24 小时授权计时、磁盘和模型故障、重启、并发写入和断网恢复。`make test-reliability SOAK_SECONDS=86400` 额外执行真实 24 小时桌面持续运行。WebKitGTK 依赖和启动命令见英文部分。加速时钟仅用于测试权限模块，不能代表真实 24 小时运行、温度或断电表现。强制终止写入可能留下隐藏的 `.agent-*` 暂存文件。为避免误删，程序会忽略这些文件。
+
 ### 编辑文件
+
+在 PS5 上请用「打开所选配置或文本」，确认后写回授权路径。以下四步适用于手机或电脑上导入独立文件。
 
 1. 在「模型管理」选择供应商、填写 API Key，刷新模型列表或手填模型 ID；保存后 Key 和模型留在主机上。
 2. 在「主机助手」选择不超过 1 MiB 的 UTF-8 文本文件，可直接编辑草稿。
@@ -334,7 +410,7 @@ export LLVM_CONFIG="$(brew --prefix llvm@18)/bin/llvm-config"
 
 ### 原生服务的主机工具
 
-[主机工具逐项测试结果](CONSOLE-TESTS.md)
+[本次模拟测试与实机验收清单](SIMULATION-TESTS.md)
 
 进入「主机助手 → 读取主机状态和目录」可以查看型号、固件版本、应用报告的系统版本、开机时长、CPU 和 SoC 0 号传感器温度、风扇占空比、工作区所在卷的可用字节，以及按大小排序的文件。读取失败的指标显示为「不可用」。点击「用此快照咨询 AI」可以先核对将要发送的内容；批准发送后，页面显示模型的解读。
 
@@ -343,10 +419,10 @@ export LLVM_CONFIG="$(brew --prefix llvm@18)/bin/llvm-config"
 | 授权工作区文件 | 将文件或文件夹放在 `/data/homebrew/ps5-ai-agent/workspace/` 中并刷新。第一次读取目录时会创建工作区。单次最多扫描 1,024 个目录项和 12 层子目录，达到限制时标记清单不完整。 |
 | 原地授权其他应用的配置 | 用 File Manager 创建 `/data/homebrew/ps5-ai-agent/console-files.txt`。每行填写一个相对于 `/data/homebrew/` 的路径，例如 `my-app/config/settings.ini`。刷新后选中显示的完整路径即可编辑，删除该行即可收回授权。授权清单最大 64 KiB，读取前 64 行，权限可设为 0644，组和其他用户不能有写权限。Agent 自身目录不在授权范围内。 |
 | 修改主机文件 | 选中文件，点击「打开所选配置或文本」，手动编辑或让 AI 生成草稿。对照原文后点击「允许一次并写回」，服务替换原文件并回读核对。文件已变化时需要重新打开。「拒绝」会保留原文。 |
-| 修改风扇应用设置 | 页面查找已有的 `fan_control.ini`，按 `/mnt/usb0` 至 `/mnt/usb7`、最后 `/data/fan_control.ini` 的顺序选取。选项显示完整路径。例如可将 `show_status` 改为 `1`。写回后，正在运行的 **ps5-fan-control** 会在下一个轮询周期读取配置。页面确认的是文件写入结果。 |
+| 修改风扇应用设置 | 页面查找已有的 `fan_control.ini`，按 `/mnt/usb0` 至 `/mnt/usb7`、最后 `/data/fan_control.ini` 的顺序选取。选项显示完整路径。例如可将 `show_status` 改为 `1`。页面只确认文件写入。请在 **ps5-fan-control** 中另行检查是否重载。在已识别的 USB 卷上仅当设备、所有者和权限完全一致时才会跳过重复的权限设置。 |
 | 导出独立副本 | 「选择文本文件」打开浏览器文件选择器，批准后下载带 `edited-` 前缀的副本。 |
 
-**备份与日志分析。** 每个获准写回的路径保留一份上一版，保存在 `/data/homebrew/ps5-ai-agent/backups/`。目录权限 `0700`，文件权限 `0600`，内容含明文、目标与内容摘要。能读原文件的配对用户也能查看其备份。撤销授权会阻止从 API 访问，磁盘备份仍保留。备份校验或暂存失败会阻止写入。备份和目标分别替换，跨卷操作不保证断电时两者同时提交。恢复前重新核对授权、实际路径、当前版本及备份版本。收到 409 请重新打开并审核。
+**备份与日志分析。** 最近一版保存在 `backups/`，另可在 `history/` 保存 4 个较早版本。目录权限 `0700`，文件权限 `0600`，内容含明文、目标与内容摘要。能读原文件的配对用户也能查看其备份。撤销授权会阻止从 API 访问，磁盘备份仍保留。备份校验或暂存失败会阻止写入。备份和目标分别替换，跨卷操作不保证断电时两者同时提交。恢复前重新核对授权、实际路径、当前版本及备份版本。收到 409 请重新打开并审核。
 
 选择「只读分析文件或日志」后，可询问原文中的问题。发送前先确认没有隐私或密钥。已授权的 `.log` 只能分析，服务端拒绝写回与恢复。风扇应用设置提供单独的状态显示预览按钮，只提议修改 `show_status`。回读成功说明文件已更新，应用是否重载还需实机核对。
 
@@ -370,13 +446,13 @@ export LLVM_CONFIG="$(brew --prefix llvm@18)/bin/llvm-config"
 
 「设置」支持中文、英文、跟随系统，以及浅色、深色、跟随系统，偏好按浏览器保存。「更新中心」查询 GitHub 最新公开稳定版本，需要手动替换 ELF。「模型管理」可刷新模型列表或手填模型 ID。
 
-助手一次处理一份快照或一个已选文件。发送给模型和批准写回分别确认。权限控制覆盖单次审批和单文件授权，尚未实现 Netcatty 的完整规则配置。无自主遍历整机、Shell、修改系统电源、显示、账号或网络设置的接口。
+主机助手可以解释快照、联合分析多个文件、逐个生成草稿。向模型发送资料和实际写回分开审批。没有通用 Shell、无人审批的文件操作或任意改变电源、显示、账号和网络等系统设置的接口。
 
 ### 存储与安全
 
 - 配置为明文 JSON，靠权限保护：目录 `0700`、文件 `0600`，先写临时文件再原子重命名；权限过宽的文件拒绝读取。
 - Key 不得含换行，最长 8192 字节；请求上限 8 MiB，文档 1 MiB，供应商响应 8 MiB。
-- Mbed TLS 熵源为内核 `KERN_ARND` sysctl，回退 `/dev/urandom`，两者都不可用时 TLS 初始化失败。
+- Mbed TLS 熵源为内核 `KERN_ARND` sysctl，PS5 上回退 `/dev/random`，两者都不可用时 TLS 初始化失败。
 
 ### 已知限制
 

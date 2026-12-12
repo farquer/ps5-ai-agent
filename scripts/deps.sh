@@ -44,7 +44,11 @@ fetch() {
   fetch_one "https://raw.githubusercontent.com/DaveGamble/cJSON/${CJSON_VER}/cJSON.c" "${CJSON_C_SHA}" cJSON.c
   fetch_one "https://raw.githubusercontent.com/DaveGamble/cJSON/${CJSON_VER}/cJSON.h" "${CJSON_H_SHA}" cJSON.h
   fetch_one "https://curl.se/ca/cacert-${CACERT_DATE}.pem" "${CACERT_SHA}" cacert.pem
-  cp "${CACHE}/cJSON.c" "${CACHE}/cJSON.h" "${SRC}/cJSON/"
+  local file
+  for file in cJSON.c cJSON.h; do
+    cmp -s "${CACHE}/${file}" "${SRC}/cJSON/${file}" ||
+      cp "${CACHE}/${file}" "${SRC}/cJSON/${file}"
+  done
 }
 
 build() {

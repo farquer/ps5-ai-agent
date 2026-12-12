@@ -23,12 +23,14 @@
 #include "mbedtls/ssl.h"
 
 #include "agent.h"
+#include "diagnostics.h"
 #include "lan_network.h"
 
 #define LAN_LIMIT 8
 
 static struct {
   int listener;
+  struct sockaddr_in address;
   struct MHD_Daemon *http;
   char origin[64];
   mbedtls_ssl_config config;
@@ -40,6 +42,9 @@ static struct {
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned active;
+/* Only fixed status codes go into the status JSON. */
+static _Atomic(const char *) state = "starting";
+static atomic_int last_error, reopen_tls;
 
 static int
 net_read(void *fd, unsigned char *p, size_t len) {
@@ -139,14 +144,51 @@ done:
   return NULL;
 }
 
+/* Only the TLS accept thread replaces this descriptor after startup. Retain
+ * the validated certificate, peer authentication and exact configured IP. */
+static int
+open_paired_listener(void) {
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if(fd < 0) return -1;
+  int reuse = 1;
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+  /* poll() is the primary wait. Bound a stale ready event where supported.
+   * Some PS5 app contexts reject fcntl on sockets. */
+  struct timeval timeout = {1, 0};
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+  if(bind(fd, (struct sockaddr *)&lan.address, sizeof(lan.address)) || listen(fd, LAN_LIMIT)) {
+    int saved = errno;
+    close(fd);
+    errno = saved;
+    return -1;
+  }
+  return fd;
+}
+
 static void *
 accept_clients(void *unused) {
   (void)unused;
   for(;;) {
+    if(atomic_exchange(&reopen_tls, 0)) {
+      state = "waiting";
+      close(lan.listener);
+      while((lan.listener = open_paired_listener()) < 0) {
+        last_error = errno;
+        sleep(5);
+      }
+      last_error = 0;
+      state = "ready";
+      startup_log("Reopened paired HTTPS listener");
+    }
+    struct pollfd listener = {.fd = lan.listener, .events = POLLIN};
+    int ready = poll(&listener, 1, 1000);
+    if(ready < 0) { if(errno != EINTR) sleep(1); continue; }
+    if(!ready) continue;
+    if(listener.revents & (POLLNVAL | POLLHUP | POLLERR)) { reopen_tls = 1; continue; }
     struct sockaddr_in peer;
     socklen_t size = sizeof(peer);
     int fd = accept(lan.listener, (struct sockaddr *)&peer, &size);
-    if(fd < 0) { if(errno != EINTR) sleep(1); continue; }
+    if(fd < 0) { if(errno != EINTR && errno != EAGAIN) sleep(1); continue; }
     pthread_mutex_lock(&lock);
     if(active < LAN_LIMIT) {
       client_t *client = malloc(sizeof(*client));
@@ -167,9 +209,7 @@ accept_clients(void *unused) {
   return NULL;
 }
 
-/* Only fixed status codes go into the status JSON. File paths, modes and
- * library errors are logged locally without certificate or key contents. */
-static _Atomic(const char *) state = "starting";
+int lan_error_code(void) { return last_error; }
 
 const char *
 lan_status(void) {
@@ -202,44 +242,62 @@ lan_info(void) {
   return info;
 }
 
+static void
+stop_direct(void) {
+  published_ip = 0;
+  MHD_stop_daemon(lan.http);
+  lan.http = NULL;
+}
+
+void
+lan_resume(void) {
+  if(!strcmp(mode, "direct") && lan.http) stop_direct();
+  else if(!strcmp(mode, "paired") && !strcmp(state, "ready")) reopen_tls = 1;
+}
+
 int
 lan_refresh(void) {
   if(strcmp(mode, "direct")) return 0;
   struct ifaddrs *interfaces = NULL;
   struct lan_network chosen = {0};
+  int network_error = EADDRNOTAVAIL;
   if(!getifaddrs(&interfaces)) {
     lan_choose_network(interfaces, &chosen);
     if(interfaces) freeifaddrs(interfaces);
-  }
+  } else network_error = errno ? errno : -1;
   if(lan.http && chosen.ip == direct_network.ip && chosen.mask == direct_network.mask) return 1;
   if(lan.http) {
-    published_ip = 0;
     startup_log("LAN IPv4 address or subnet changed; stopping previous HTTP listener");
-    MHD_stop_daemon(lan.http);
-    lan.http = NULL;
+    stop_direct();
   }
   static int waiting;
   if(!chosen.ip) {
-    if(waiting != 1) startup_log("LAN waiting for a private IPv4 address and subnet mask");
+    last_error = network_error;
+    if(waiting != 1) startup_log("LAN waiting for a private IPv4 address and subnet mask (error %d)", network_error);
     waiting = 1;
     return 1;
   }
   direct_network = chosen;
   direct_url(lan.origin, sizeof(lan.origin), chosen.ip);
+  errno = 0;
   lan.http = server_for_lan(lan.origin, &direct_network);
   if(!lan.http) {
-    if(waiting != 2) startup_log("LAN cannot bind %s, retrying in 5 seconds", lan.origin);
+    last_error = errno ? errno : -1;
+    if(waiting != 2) startup_log("LAN cannot bind %s, retrying in 5 seconds (error %d)", lan.origin, lan_error_code());
     waiting = 2;
     return 1;
   }
   waiting = 0;
+  last_error = 0;
   published_ip = chosen.ip;
-  platform_notify(AGENT_NAME "\nLAN: %s\nSame subnet, no login", lan.origin);
+  notify_localized(AGENT_NAME "\nLAN: %s\nSame subnet, no login",
+                   AGENT_NAME "\n局域网：%s\n同一子网可直接访问，无需登录", lan.origin);
   return 1;
 }
 
 static int
 lan_error(const char *code, int error) {
+  last_error = error;
   state = code;
   startup_log("LAN %s (error %d)", code, error);
   return -1;
@@ -338,15 +396,9 @@ lan_start(void) {
   mbedtls_ssl_conf_ca_chain(&lan.config, &lan.clients, NULL);
   if((err = mbedtls_ssl_conf_own_cert(&lan.config, &lan.cert, &lan.key))) return lan_error("tls_cert", err);
 
-  lan.listener = socket(AF_INET, SOCK_STREAM, 0);
-  if(lan.listener < 0) return lan_error("socket", errno);
-  int reuse = 1;
-  setsockopt(lan.listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-  if(bind(lan.listener, (struct sockaddr *)&addr, sizeof(addr)) || listen(lan.listener, LAN_LIMIT)) {
-    err = errno;
-    close(lan.listener);
-    return lan_error("bind", err);
-  }
+  lan.address = addr;
+  lan.listener = open_paired_listener();
+  if(lan.listener < 0) return lan_error("bind", errno);
   if(!(lan.http = server_for_tls(lan.origin))) {
     close(lan.listener);
     return lan_error("http", -1);
@@ -358,6 +410,6 @@ lan_start(void) {
   }
   pthread_detach(thread);
   state = "ready";
-  platform_notify(AGENT_NAME "\nLAN: %s", lan.origin);
+  notify_localized(AGENT_NAME "\nLAN: %s", AGENT_NAME "\n局域网：%s", lan.origin);
   return 0;
 }

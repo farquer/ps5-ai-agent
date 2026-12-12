@@ -58,9 +58,47 @@ int main(int argc, char **argv) {
 """
 
 
+def console_contract(directory):
+    # Only two SDK declarations are needed. The sysctl keys here are test
+    # sentinels, deliberately unrelated to the console's numeric constants.
+    (directory/"ps5").mkdir()
+    (directory/"ps5/kernel.h").write_text("uint32_t kernel_get_fw_version(void);\n")
+    (directory/"sys").mkdir()
+    (directory/"sys/sysctl.h").write_text(
+        "enum { CTL_KERN = 'K', KERN_BOOTTIME = 'B' };\n"
+        "int sysctl(const int *, unsigned, void *, size_t *, const void *, size_t);\n")
+    target = directory/"console-contract"
+    subprocess.run([os.environ.get("HOST_CC", "cc"), "-std=gnu11", "-D_GNU_SOURCE",
+                    "-Wall", "-Wextra", "-Werror", "-I", directory, "-Isrc", "-I.deps/src/cJSON",
+                    "tests/telemetry_console.c", "src/profile.c", ".deps/src/cJSON/cJSON.c",
+                    "-pthread", "-lm", "-o", target], check=True, cwd=ROOT)
+
+    def readings(mode):
+        env = dict(os.environ, PS5_AI_AGENT_DATA_DIR=str(directory))
+        result = json.loads(subprocess.check_output([target, mode], env=env))
+        return {key: result[key] for key in
+                ("model", "firmware", "systemVersion", "cpuC", "socC", "fanPercent", "uptimeSeconds")}
+
+    expected = dict(model="CFI-7121", firmware="13.60", systemVersion="13.40",
+                    cpuC=47, socC=53, fanPercent=25, uptimeSeconds=300)
+    assert readings("normal") == expected
+    assert readings("bounds") == dict(expected, firmware="9.05", cpuC=0, socC=130, fanPercent=100)
+    assert readings("zero") == dict(expected, fanPercent=0)
+    print("PASS fixture PS5 getter signatures, 0x28 software block, distinct BCD firmware, SoC 0 and fan duty scale")
+    unavailable = dict.fromkeys(expected)
+    assert readings("missing") == dict(unavailable, firmware="13.60", uptimeSeconds=300)
+    assert readings("no-fan") == dict(expected, fanPercent=None)
+    assert readings("failed") == unavailable
+    print("PASS cached lookups, missing optional exports and nonzero getter results return only available metrics")
+    assert readings("bogus") == unavailable
+    assert readings("empty") == dict(expected, model=None, systemVersion=None, uptimeSeconds=None)
+    print("PASS invalid sensor ranges, malformed labels, invalid BCD and inconsistent boot timestamps suppressed")
+
+
 def main():
     with tempfile.TemporaryDirectory() as work:
         directory = Path(work)
+        console_contract(directory)
         driver = directory / "driver.c"
         driver.write_text(DRIVER)
         executable = directory / "snapshot"

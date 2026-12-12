@@ -17,12 +17,64 @@
 #endif
 #ifdef __PROSPERO__
 #include <dlfcn.h>
+#include <pthread.h>
 #include <ps5/kernel.h>
 #include <sys/time.h>
 #include <sys/sysctl.h>
 #endif
 #include "agent.h"
 #include "console.h"
+
+#ifdef __PROSPERO__
+/* ps5-payload-dev/sdk v0.50 samples/hwinfo/main.c and Marice/ps5-exporter
+ * 0b0c5b0 src/metrics.c (info), src/sensors.c (fan). All five exports are
+ * optional. The SDK's dlsym resolves SPRX symbols by name or NID. */
+static struct {
+  int (*model)(char *);
+  int (*version)(void *);
+  int (*cpu)(int *);
+  int (*soc)(int, int *);
+  int (*fan)(uint16_t *, uint64_t *);
+} sensors;
+static pthread_once_t sensors_once = PTHREAD_ONCE_INIT;
+
+static void
+resolve_sensors(void) {
+  sensors.model = dlsym(RTLD_DEFAULT, "sceKernelGetHwModelName");
+  sensors.version = dlsym(RTLD_DEFAULT, "sceKernelGetSystemSwVersion");
+  sensors.cpu = dlsym(RTLD_DEFAULT, "sceKernelGetCpuTemperature");
+  sensors.soc = dlsym(RTLD_DEFAULT, "sceKernelGetSocSensorTemperature");
+  sensors.fan = dlsym(RTLD_DEFAULT, "sceKernelGetCurrentFanDuty");
+}
+
+struct system_version {
+  uint32_t size, reserved;
+  char text[32];
+};
+_Static_assert(sizeof(struct system_version) == 0x28 && offsetof(struct system_version, text) == 8,
+               "unexpected sceKernelGetSystemSwVersion layout");
+
+/* Model identifiers and system version strings are printable ASCII. Do
+ * not publish an unterminated, blank or malformed reading as an identifier. */
+static int
+identifier(const char *s, size_t capacity) {
+  int visible = 0;
+  for(size_t i = 0; i < capacity; i++) {
+    if(!s[i]) return visible;
+    if((unsigned char)s[i] < 32 || (unsigned char)s[i] > 126) return 0;
+    if(s[i] != ' ') visible = 1;
+  }
+  return 0;
+}
+
+static int
+firmware_bcd(uint32_t fw) {
+  if(!(fw >> 24)) return 0;
+  for(unsigned shift = 16; shift < 32; shift += 4)
+    if(((fw >> shift) & 15) > 9) return 0;
+  return 1;
+}
+#endif
 
 /* An assigned address says nothing about Internet reachability or TLS pairing. */
 static void
@@ -70,23 +122,19 @@ console_telemetry(cJSON *out) {
   double fan = -1;
   double uptime = -1;
 #ifdef __PROSPERO__
-  /* Resolve optional getters in this process so a missing export affects only its reading. */
-  int (*model_get)(char *) = dlsym(RTLD_DEFAULT, "sceKernelGetHwModelName");
-  int (*version_get)(void *) = dlsym(RTLD_DEFAULT, "sceKernelGetSystemSwVersion");
-  int (*cpu_get)(int *) = dlsym(RTLD_DEFAULT, "sceKernelGetCpuTemperature");
-  int (*soc_get)(int, int *) = dlsym(RTLD_DEFAULT, "sceKernelGetSocSensorTemperature");
-  int (*fan_get)(uint16_t *, void *) = dlsym(RTLD_DEFAULT, "sceKernelGetCurrentFanDuty");
-  struct { uint32_t size, reserved; char text[32]; } sw = { .size = sizeof(sw) };
+  pthread_once(&sensors_once, resolve_sensors);
+  struct system_version sw = { .size = sizeof(sw) };
   uint16_t duty = UINT16_MAX;
+  /* ps5-fan-control v0.3 also reserves 64 bytes for this output. */
   uint64_t chassis[8] = {0};
   uint32_t fw = kernel_get_fw_version();
-  if(fw) snprintf(firmware, sizeof(firmware), "%x.%02x", fw >> 24, (fw >> 16) & 255);
-  if(model_get && model_get(model)) model[0] = 0;
-  model[sizeof(model)-1] = 0;
-  if(version_get && !version_get(&sw)) memcpy(version, sw.text, sizeof(version)-1);
-  if(cpu_get && cpu_get(&cpu)) cpu = -1;
-  if(soc_get && soc_get(0, &soc)) soc = -1;
-  if(fan_get && !fan_get(&duty, chassis) && duty <= 1024) fan = duty * 100.0 / 1024;
+  if(firmware_bcd(fw)) snprintf(firmware, sizeof(firmware), "%x.%02x", fw >> 24, (fw >> 16) & 255);
+  if(sensors.model && (sensors.model(model) || !identifier(model,sizeof(model)))) model[0] = 0;
+  if(sensors.version && !sensors.version(&sw) && identifier(sw.text,sizeof(sw.text)))
+    memcpy(version, sw.text, sizeof(version));
+  if(sensors.cpu && sensors.cpu(&cpu)) cpu = -1;
+  if(sensors.soc && sensors.soc(0, &soc)) soc = -1;
+  if(sensors.fan && !sensors.fan(&duty, chassis) && duty <= 1024) fan = duty * 100.0 / 1024;
 #endif
   cJSON_AddItemToObject(out, "model", *model ? cJSON_CreateString(model) : cJSON_CreateNull());
   cJSON_AddItemToObject(out, "firmware", *firmware ? cJSON_CreateString(firmware) : cJSON_CreateNull());

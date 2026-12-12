@@ -1,0 +1,25 @@
+#diagnostics dl {
+  display: grid;
+  grid-template-columns: minmax(7rem, 2fr) minmax(0, 3fr);
+  gap: .5rem 1rem;
+}
+#diagnostics dt, #diagTrends span { color: var(--soft); }
+#diagnostics dd { margin: 0; font-variant-numeric: tabular-nums; }
+#diagnostics button { margin: .7rem .6rem 0 0; }
+#diagnostics summary { cursor: pointer; color: var(--accent); }
+#diagnostics p:empty { display: none; }
+#diagnostics .diagWarning { font-weight: 600; border-left: 3px solid #df9425; padding-left: .5rem; }
+#diagApproval { border-top: 1px solid var(--line); }
+#diagTrends {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .65rem;
+}
+#diagTrends > div { min-width: 0; padding: .8rem; border-radius: .6rem; background: var(--bg); }
+#diagTrends strong { display: block; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#diagTrends canvas { display: block; margin-top: .75rem; width: 100%; height: 2.2rem; }
+@media (max-width: 480px) {
+  #diagnostics article { padding: 1rem; }
+  #diagnostics dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  #diagnostics dd { margin-bottom: .55rem; }
+}

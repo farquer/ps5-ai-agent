@@ -1,0 +1,40 @@
+#files .f-bar,#files .f-row,#files .f-row label,#files .f-actions {
+  display:flex;align-items:center;flex-wrap:wrap;gap:.65rem
+}
+#files .f-bar,#files .f-row {justify-content:space-between}
+#files .f-filters {display:grid;grid-template-columns:2fr 1fr;gap:1rem}
+#files .f-filters label,#files .f-row label {min-width:0;margin:0}
+#files .f-filters input,#files .f-filters select {width:100%;margin-top:.4rem}
+#files .f-row label {flex:1 1 15rem;cursor:pointer;min-height:2.8rem}
+#files .f-row label span {flex:1;min-width:0}
+#files .f-row small,#files .f-row bdi,#fLog bdi {display:block}
+#files .f-row small,#fLog small {color:var(--soft);font-weight:400}
+#files input[type=checkbox] {flex:none;width:1.3rem;height:1.3rem;accent-color:var(--accent);margin:0;vertical-align:middle}
+#files .f-row,#fLog li {padding:.8rem 0;border-bottom:1px solid var(--line)}
+#files .f-row:last-child,#fLog li:last-child {border:0}
+#files .f-row button {font-size:.9rem}
+#files :empty:is(p,ul,ol) {display:none}
+#files {overflow-wrap:break-word;overflow-wrap:anywhere}
+#fList,#fLog {max-height:23rem;overflow:auto;padding:0 .3rem;list-style:none}
+#fList:not(:empty),#fLog:not(:empty) {margin:1rem 0;border-block:1px solid var(--line)}
+#fLog strong {margin-left:.75rem}
+#files summary {color:var(--accent);cursor:pointer;padding:.55rem 0}
+#files textarea,#files code,#files pre {font-family:ui-monospace,monospace;font-size:.92rem}
+#files .f-card {padding:1rem 0;border-top:1px solid var(--line);margin-top:1rem}
+#files .f-card h3 {margin:.3rem 0 1rem;color:var(--accent);font-size:1.05rem}
+#files .f-card h4 {margin:.7rem 0}
+#files .f-card pre,#fAnswer pre {background:var(--bg);padding:.9rem;border-radius:8px}
+#files .f-diff span {display:block}
+#files .f-diff .f-minus,#files .f-error {color:#ffa7a7}
+#files .f-diff .f-plus {color:#8ce8c0}
+html[data-mode=light] #files .f-minus,html[data-mode=light] #files .f-error {color:#a72d30}
+html[data-mode=light] #files .f-plus {color:#096240}
+#files .f-actions,#fSend,#files .f-version-preview {margin-top:.7rem}
+#files .f-state:not(:empty),#fProgress:not(:empty) {border-left:3px solid var(--accent);padding-left:.7rem}
+@media(max-width:550px) {
+  #files article {padding:1rem}
+  #files .f-filters {grid-template-columns:1fr}
+  #files .f-row label {flex-basis:10rem}
+  #files .f-row button {padding:.65rem}
+  #files .f-actions button {flex:1 1 100%}
+}

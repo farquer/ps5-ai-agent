@@ -59,18 +59,29 @@ with tempfile.TemporaryDirectory() as work:
             build = (ROOT/"VERSION").read_text().strip()
             assert startup.startswith(f"PS5 AI Agent {build} (PID {proc.pid})\n")
             assert "Cannot start HTTP" in startup and proc.poll() is None
-            assert startup.index("Checking Media shortcut") < startup.index("Checking LAN configuration")
+            assert "Deferring Media shortcut" in startup and "Checking Media shortcut" not in startup
+            print("PASS no shortcut is written while an unrelated service holds loopback")
             blocker.close()
+            wait(lambda: "Startup stage shortcut:" in log.read_text())
+            current = log.read_text()
+            assert current.index("Local HTTP listening") < current.index("Checking Media shortcut")
+            assert current.count("Checking Media shortcut") == 1
             wait(lambda: request("GET","/api/status")[0] == 200)
             status, version, raw = request("GET","/api/status")
             info = json.loads(raw)
             assert status == 200 and info["service"] == "ps5-ai-agent" and version == info["version"]
             assert info["shortcut"] == "not_applicable" and info["lan"] == "disabled"
+            status, _, raw = request("POST", "/api/console/diag/report", {"check": True})
+            report = json.loads(raw)
+            assert status == 200 and report["local"] == "ready"
+            first = next(step for step in report["stages"] if step["name"] == "local")
+            assert first["code"] != 0 and first["ms"] >= 0
+            print("PASS recovered local service preserves initial port failure code and elapsed time")
             assert request("GET","/")[0] == 200 and request("GET","/missing")[:2] == (404,version)
             assert request("POST","/api/models",{"provider":"Claude","key":"test"})[0] == 502
             assert "Provider TLS initialisation failed" in log.read_text()
             assert request("GET","/")[0] == 200
-            print("PASS launcher reached during port conflict, recovers on 3010, identifiable 404, UI available after TLS failure")
+            print("PASS deferred shortcut processed once after recovery on 3010, identifiable 404, UI available after TLS failure")
         finally:
             proc.terminate()
             proc.wait()

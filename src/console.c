@@ -19,16 +19,20 @@
 #include <mbedtls/sha256.h>
 #include "agent.h"
 #include "console.h"
+#include "history.h"
+#include "policies.h"
 
-#define TEXT_LIMIT (1U << 20)
 #define PATH_CAP 1024
 #define SCAN_LIMIT 1024
 #define MAX_DEPTH 12
 #define DIR_FLAGS (O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
 static pthread_mutex_t file_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int
-valid_utf8(const unsigned char *p, size_t n) {
+void console_lock(void) { pthread_mutex_lock(&file_lock); }
+void console_unlock(void) { pthread_mutex_unlock(&file_lock); }
+
+int
+console_valid_utf8(const unsigned char *p, size_t n) {
   for(size_t i = 0; i < n;) {
     unsigned c = p[i++], value, min;
     size_t tails;
@@ -51,7 +55,7 @@ valid_utf8(const unsigned char *p, size_t n) {
 static int
 safe_name(const char *s) {
   size_t n = strlen(s);
-  if(!n || *s == '.' || n > 255 || !valid_utf8((const unsigned char *)s, n)) return 0;
+  if(!n || *s == '.' || n > 255 || !console_valid_utf8((const unsigned char *)s, n)) return 0;
   for(; *s; s++) if((unsigned char)*s < 32 || *s == 127 || *s == '/' || *s == '\\') return 0;
   return 1;
 }
@@ -143,7 +147,7 @@ scan_dir(int fd, const char *prefix, unsigned depth, struct scan *scan) {
       if(sub < 0) { scan->partial = 1; continue; }
       scan_dir(sub, path, depth+1, scan);
       close(sub);
-    } else if(eligible(&st)) {
+    } else if(eligible(&st) && policy_permits("workspace",path,0)) {
       cJSON *row = cJSON_CreateObject();
       cJSON_AddStringToObject(row, "path", path);
       cJSON_AddNumberToObject(row, "bytes", st.st_size);
@@ -253,6 +257,7 @@ granted_files(const char *wanted, char leaf[256], cJSON *inventory) {
         found = dir;
         break;
       }
+      if(!policy_permits("app",line,0)) { close(dir); continue; }
       cJSON *row = cJSON_CreateObject();
       cJSON_AddStringToObject(row, "scope", "app");
       cJSON_AddStringToObject(row, "path", line);
@@ -271,7 +276,10 @@ inventory(cJSON *out) {
   int fd = workspace();
   if(fd < 0) return 503;
   struct statfs fs;
-  if(!fstatfs(fd, &fs)) cJSON_AddNumberToObject(out, "availableBytes", (double)fs.f_bavail * fs.f_bsize);
+  /* Reserved blocks can make the PS5's signed f_bavail negative. */
+  if(!fstatfs(fd, &fs) && fs.f_bsize > 0 && fs.f_blocks > 0 &&
+     (double)fs.f_bavail <= (double)fs.f_blocks)
+    cJSON_AddNumberToObject(out, "availableBytes", fs.f_bavail > 0 ? (double)fs.f_bavail * fs.f_bsize : 0);
   else cJSON_AddNullToObject(out, "availableBytes");
   struct scan scan = { .files = cJSON_AddArrayToObject(out, "files") };
   scan_dir(fd, "", 0, &scan);
@@ -280,7 +288,8 @@ inventory(cJSON *out) {
   cJSON_AddBoolToObject(out, "partial", scan.partial);
   char label[64];
   fd = fan_dir(label);
-  if(fd >= 0) { close(fd); cJSON_AddStringToObject(out, "fanConfig", label); }
+  if(fd >= 0) close(fd);
+  if(fd >= 0 && policy_permits("fan",label,0)) cJSON_AddStringToObject(out, "fanConfig", label);
   else cJSON_AddNullToObject(out, "fanConfig");
   return 200;
 }
@@ -299,13 +308,20 @@ file_parent(const char *scope, const char *path, char leaf[256]) {
   return relative_parent(workspace(), path, leaf);
 }
 
-struct document {
+int
+audit_visible(const char *scope, const char *path) {
+  if(!scope || !path || (strcmp(scope,"workspace") && strcmp(scope,"app") && strcmp(scope,"fan")) ||
+     !policy_permits(scope,path,0)) return 0;
+  char leaf[256];
+  int parent = file_parent(scope,path,leaf);
+  if(parent < 0) return 0;
   struct stat st;
-  char revision[65];
-  char *text;
-};
+  int ok = !fstatat(parent,leaf,&st,AT_SYMLINK_NOFOLLOW) && eligible(&st);
+  close(parent);
+  return ok;
+}
 
-static int
+int
 digest_hex(const char *data, size_t len, char out[65]) {
   unsigned char digest[32];
   if(mbedtls_sha256((const unsigned char *)data, len, digest, 0)) return -1;
@@ -319,10 +335,10 @@ digest_hex(const char *data, size_t len, char out[65]) {
 #define BACKUP_HEADER (BACKUP_NAME + 1 + 64 + 1)
 
 static int
-backup_dir(int create) {
+private_dir(const char *name, int create) {
   int root = agent_open_root();
   if(root < 0) return -1;
-  int fd = directory(root, "backups", create);
+  int fd = directory(root, name, create);
   int err = errno;
   close(root);
   if(fd < 0) { errno = err; return -1; }
@@ -335,19 +351,21 @@ backup_dir(int create) {
   return fd;
 }
 
+enum file_kind { TARGET, BACKUP, HISTORY };
+
 static int
-read_text(int parent, const char *leaf, int backup, struct document *doc) {
+read_bounded(int parent, const char *leaf, enum file_kind kind, size_t limit, struct document *doc) {
   struct stat initial, *st = &doc->st;
   if(fstatat(parent, leaf, &initial, AT_SYMLINK_NOFOLLOW))
     return errno == ENOENT ? 404 : 500;
   if(!eligible(&initial)) return 422;
   int fd = openat(parent, leaf, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-  if(fd < 0) return backup ? 503 : 404;
+  if(fd < 0) return kind == TARGET ? 404 : 503;
   int status = 422;
-  size_t prefix = backup ? BACKUP_HEADER : 0;
+  size_t prefix = kind == BACKUP ? BACKUP_HEADER : 0;
   if(fstat(fd, st) || st->st_dev != initial.st_dev || st->st_ino != initial.st_ino || !eligible(st) ||
-     st->st_size < (off_t)prefix || st->st_size > (off_t)(TEXT_LIMIT + prefix) ||
-     (backup && (st->st_uid != geteuid() || (st->st_mode & 07777) != 0600))) goto done;
+     st->st_size < (off_t)prefix || st->st_size > (off_t)(limit + prefix) ||
+     (kind != TARGET && (st->st_uid != geteuid() || (st->st_mode & 07777) != 0600))) goto done;
   size_t len = st->st_size, n = 0;
   if(!(doc->text = malloc(len+1))) { status = 500; goto done; }
   while(n <= len) {
@@ -358,10 +376,10 @@ read_text(int parent, const char *leaf, int backup, struct document *doc) {
     n += got;
   }
   if(n != len) { status = 409; goto done; }
-  if(!valid_utf8((unsigned char *)doc->text, len)) goto done;
+  if(!console_valid_utf8((unsigned char *)doc->text, len)) goto done;
   doc->text[len] = 0;
-  if(digest_hex(doc->text+prefix, len-prefix, doc->revision)) { status = 500; goto done; }
-  if(backup) {
+  if(kind != HISTORY && digest_hex(doc->text+prefix, len-prefix, doc->revision)) { status = 500; goto done; }
+  if(kind == BACKUP) {
     char header[BACKUP_HEADER+1];
     if(snprintf(header, sizeof(header), "%s\n%s\n", leaf, doc->revision) != BACKUP_HEADER ||
        memcmp(doc->text, header, prefix)) goto done;
@@ -374,11 +392,26 @@ done:
   return status;
 }
 
+static int
+read_text(int parent, const char *leaf, enum file_kind kind, struct document *doc) {
+  return read_bounded(parent,leaf,kind,TEXT_LIMIT,doc);
+}
+
+int
+private_read(const char *name, size_t limit, struct document *doc) {
+  int dir = private_dir("history",0);
+  if(dir < 0) return errno == ENOENT ? 404 : 503;
+  int status = read_bounded(dir,name,HISTORY,limit,doc);
+  close(dir);
+  return status;
+}
+
 static char *
 trim(char *s) {
-  while(isspace((unsigned char)*s)) s++;
+  /* Match ps5-fan-control's parser, including which bytes count as space. */
+  s += strspn(s, " \t\r\n");
   size_t n = strlen(s);
-  while(n && isspace((unsigned char)s[n-1])) s[--n] = 0;
+  while(n && strchr(" \t\r\n", s[n-1])) s[--n] = 0;
   return s;
 }
 
@@ -429,18 +462,43 @@ write_all(int fd, const char *text) {
 }
 
 static int
-stage_text(int parent, char tmp[48], const char *header, const char *text, const struct stat *old) {
+usb_fixed_mode(int fd, const char *fan_path, const struct stat *old, const struct stat *staged) {
+#ifdef __PROSPERO__
+  /* PS5 Web File Manager src/fs_util.c lists these filesystems as lacking
+   * Unix modes. Only omit a redundant chmod on an existing USB fan config. */
+  if(!fan_path || strncmp(fan_path,"/mnt/usb",8) || fan_path[8] < '0' || fan_path[8] > '7' ||
+     strcmp(fan_path+9,"/fan_control.ini") || !eligible(staged) ||
+     staged->st_dev != old->st_dev || staged->st_uid != old->st_uid ||
+     staged->st_gid != old->st_gid || staged->st_mode != old->st_mode || (old->st_mode & 07000))
+    return 0;
+  struct statfs fs;
+  if(fstatfs(fd,&fs)) return 0;
+  const char *type = fs.f_fstypename;
+  return !strcmp(type,"exfat") || !strcmp(type,"exfatfs") || !strcmp(type,"msdosfs") ||
+         !strcmp(type,"fat") || !strcmp(type,"vfat");
+#else
+  (void)fd; (void)fan_path; (void)old; (void)staged;
+  return 0;
+#endif
+}
+
+static int
+stage_text(int parent, char tmp[48], const char *header, const char *text,
+           const struct stat *old, const char *fan_path) {
   snprintf(tmp, 48, ".agent-%08x%08x", arc4random(), arc4random());
   int fd = openat(parent, tmp, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0600);
   if(fd < 0) return -1;
   int ok = !write_all(fd, header) && !write_all(fd, text);
+  int fixed_mode = 0;
   struct stat now;
   if(ok && old) {
     ok = !fstat(fd, &now);
+    if(ok) fixed_mode = usb_fixed_mode(fd,fan_path,old,&now);
     if(ok && (now.st_uid != old->st_uid || now.st_gid != old->st_gid))
       ok = !fchown(fd, old->st_uid, old->st_gid);
   }
-  if(ok) ok = !fchmod(fd, old ? old->st_mode & 0777 : 0600) && !fsync(fd);
+  if(ok && !fixed_mode) ok = !fchmod(fd, old ? old->st_mode & 0777 : 0600);
+  if(ok) ok = !fsync(fd);
   if(close(fd)) ok = 0;
   if(!ok) unlinkat(parent, tmp, 0);
   return ok ? 0 : -1;
@@ -471,23 +529,52 @@ same_dir(int parent, int current) {
   return same;
 }
 
+int
+private_replace(const char *name, const char *text, const struct document *old) {
+  int dir = private_dir("history",1);
+  if(dir < 0) return 503;
+  int status = 503;
+  char tmp[48];
+  if(!stage_text(dir,tmp,"",text,NULL,NULL)) {
+    if(!same_dir(dir,private_dir("history",0)) || !unchanged(dir,name,old)) status = 409;
+    else if(!renameat(dir,tmp,dir,name)) status = 200;
+    if(status != 200) unlinkat(dir,tmp,0);
+  }
+  close(dir);
+  return status;
+}
+
+static int
+check_commit(int parent, const char *leaf, const char *scope, const char *path,
+             const struct document *old, int backups, const char *name, const struct document *previous) {
+  char current_leaf[256];
+  if(!same_dir(backups,private_dir("backups",0))) return 503;
+  if(!unchanged(backups,name,previous) || !unchanged(parent,leaf,old) ||
+     !same_dir(parent,file_parent(scope,path,current_leaf)) || strcmp(leaf,current_leaf)) return 409;
+  return policy_permits(scope,path,1) ? 200 : 403;
+}
+
 static int
 replace_text(int parent, const char *leaf, const char *scope, const char *path,
              const struct document *old, const char *proposal, int backups,
-             const char *name, const struct document *previous) {
-  char header[BACKUP_HEADER+1], tmp[48], saved[48], current_leaf[256];
+             const char *name, const struct document *previous, const struct history *history) {
+  char header[BACKUP_HEADER+1], tmp[48], saved[48];
   if(snprintf(header, sizeof(header), "%s\n%s\n", name, old->revision) != BACKUP_HEADER) return 503;
-  if(stage_text(parent, tmp, "", proposal, &old->st)) return 500;
+  if(stage_text(parent, tmp, "", proposal, &old->st, !strcmp(scope,"fan") ? path : NULL)) return 500;
   int status = 503;
-  if(stage_text(backups, saved, header, old->text, NULL)) goto done;
-  if(!same_dir(backups, backup_dir(0))) goto discard;
-  status = 409;
-  if(!unchanged(backups, name, previous) || !unchanged(parent, leaf, old) ||
-     !same_dir(parent, file_parent(scope, path, current_leaf)) || strcmp(leaf, current_leaf)) goto discard;
+  if(stage_text(backups, saved, header, old->text, NULL, NULL)) goto done;
+  /* A stale source must not evict the oldest retained revision. Check again
+   * after staging the archive, before the final backup and file renames. */
+  status = check_commit(parent,leaf,scope,path,old,backups,name,previous);
+  if(status != 200) goto discard;
+  status = history_push(name,old->revision,history);
+  if(status != 200) goto discard;
+  status = check_commit(parent,leaf,scope,path,old,backups,name,previous);
+  if(status != 200) goto discard;
   status = 503;
   if(renameat(backups, saved, backups, name)) goto discard;
   /* Never commit the proposed edit until the original is available for recovery. */
-  if(!renameat(parent, tmp, parent, leaf)) return 200;
+  if(!renameat(parent, tmp, parent, leaf)) { policy_written(); return 200; }
   status = 500;
   goto done;
 discard:
@@ -504,7 +591,9 @@ add_document(cJSON *out, const struct document *doc) {
 }
 
 static int
-file_action(const cJSON *in, int writing, int restoring, cJSON *out) {
+file_action(const cJSON *in, const char *action, cJSON *out) {
+  int restoring = !strcmp(action,"restore"), writing = restoring || !strcmp(action,"write");
+  int listing = !strcmp(action,"versions"), selecting = !strcmp(action,"version");
   const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "path"));
   const char *scope = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "scope"));
   if(!path || !scope || (strcmp(scope, "fan") && strcmp(scope, "workspace") && strcmp(scope, "app"))) return 400;
@@ -512,46 +601,60 @@ file_action(const cJSON *in, int writing, int restoring, cJSON *out) {
   char leaf[256], key[PATH_CAP+16], name[BACKUP_NAME+1];
   int parent = file_parent(scope, path, leaf);
   if(parent < 0) return fan && writing ? 409 : 404;
+  if(!policy_permits(scope,path,writing)) { close(parent); return 403; }
   struct document current = {0}, previous = {0}, saved = {0};
-  int status = read_text(parent, leaf, 0, &current);
+  struct history history = {0};
+  int status = read_text(parent, leaf, TARGET, &current);
   if(status != 200) goto done;
   if(log_name(leaf)) {
-    if(writing) status = 403;
+    if(writing || listing || selecting) status = 403;
     else if(!cJSON_AddBoolToObject(out, "readOnly", 1) || !add_document(out, &current)) status = 500;
     goto done;
   }
   const char *proposal = NULL, *backup_revision = NULL;
-  if(writing) {
+  if(writing || selecting) {
     const char *expected = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "revision"));
     const cJSON *input = cJSON_GetObjectItemCaseSensitive(in, "text");
     proposal = cJSON_GetStringValue(input);
     backup_revision = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "backupRevision"));
-    if(!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "approved"))) { status = 403; goto done; }
-    if(!expected || (restoring ? (input || !backup_revision) : !proposal)) { status = 400; goto done; }
+    if(writing && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "approved"))) { status = 403; goto done; }
+    if(!expected || ((restoring || selecting) ? (input || !backup_revision) : !proposal)) { status = 400; goto done; }
     if(strcmp(expected, current.revision)) { status = 409; goto done; }
   }
   int n = snprintf(key, sizeof(key), "%s:%s", scope, path);
   if(n < 0 || n >= (int)sizeof(key) || digest_hex(key, (size_t)n, name)) { status = 500; goto done; }
   strcpy(name+64, ".bak");
-  backups = backup_dir(writing && !restoring);
-  int found = backups >= 0 ? read_text(backups, name, 1, &previous) : (errno == ENOENT ? 404 : 503);
-  if((found != 200 && found != 404) || (writing && !restoring && backups < 0)) {
-    if(writing) { status = 503; goto done; }
+  backups = private_dir("backups",writing);
+  int found = backups >= 0 ? read_text(backups, name, BACKUP, &previous) : (errno == ENOENT ? 404 : 503);
+  if((found != 200 && found != 404) || (writing && backups < 0)) {
+    if(writing || listing || selecting) { status = 503; goto done; }
     cJSON_AddBoolToObject(out, "backupUnavailable", 1);
   }
-  if(restoring) {
-    if(!previous.text || strcmp(backup_revision, previous.revision)) { status = 409; goto done; }
-    proposal = previous.text;
+  if(writing || listing || selecting) {
+    status = history_load(name,&previous,&history);
+    if(status != 200) goto done;
+    if(listing) { status = history_list(&history,current.revision,out); goto done; }
+    if(restoring || selecting) {
+      size_t i = 0;
+      while(i < history.count && strcmp(backup_revision,history.items[i].revision)) i++;
+      if(i == history.count) { status = 409; goto done; }
+      proposal = history.items[i].text;
+      if(selecting) {
+        if(!cJSON_AddStringToObject(out,"text",proposal) ||
+           !cJSON_AddStringToObject(out,"revision",backup_revision)) status = 500;
+        goto done;
+      }
+    }
   }
   const struct document *result = &current, *backup = &previous;
   if(writing) {
     size_t len = strlen(proposal);
-    if(len > TEXT_LIMIT || !valid_utf8((const unsigned char *)proposal, len) ||
+    if(len > TEXT_LIMIT || !console_valid_utf8((const unsigned char *)proposal, len) ||
        (fan && !fan_config_valid(proposal))) { status = 422; goto done; }
     if(strcmp(current.text, proposal)) {
-      status = replace_text(parent, leaf, scope, path, &current, proposal, backups, name, &previous);
+      status = replace_text(parent, leaf, scope, path, &current, proposal, backups, name, &previous, &history);
       if(status != 200) goto done;
-      if(read_text(parent, leaf, 0, &saved) != 200 || strcmp(saved.text, proposal)) { status = 409; goto done; }
+      if(read_text(parent, leaf, TARGET, &saved) != 200 || strcmp(saved.text, proposal)) { status = 409; goto done; }
       result = &saved;
       backup = &current;
     }
@@ -559,6 +662,7 @@ file_action(const cJSON *in, int writing, int restoring, cJSON *out) {
   if(!add_document(out, result) ||
      (backup->text && !add_document(cJSON_AddObjectToObject(out, "backup"), backup))) status = 500;
 done:
+  free(history.storage.text);
   free(current.text);
   free(previous.text);
   free(saved.text);
@@ -568,14 +672,17 @@ done:
 }
 
 /* Local first-run check. The client cannot choose a path or supply content. */
+#define SAMPLE_NAME "agent-sample.ini"
 static int
 create_sample(const cJSON *in, cJSON *out) {
   if(!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "approved"))) return 403;
   if(cJSON_GetArraySize(in) != 1) return 400;
-  const char *leaf = "agent-sample.ini";
+  const char *leaf = SAMPLE_NAME;
+  if(!policy_permits("workspace",leaf,1)) return 403;
   const char *contents = "title=Start\nlanguage=en\n";
   int dir = workspace();
   if(dir < 0) return 500;
+  if(!policy_permits("workspace",leaf,1)) { close(dir); return 403; }
   int fd = openat(dir, leaf, O_WRONLY | O_CREAT | O_NOFOLLOW | O_EXCL, 0600);
   if(fd < 0) {
     int status = errno == EEXIST ? 409 : 500;
@@ -584,8 +691,9 @@ create_sample(const cJSON *in, cJSON *out) {
   }
   int ok = !write_all(fd,contents) && !fsync(fd);
   if(close(fd)) ok = 0;
+  if(ok) policy_written();
   struct document saved = {0};
-  if(ok) ok = read_text(dir,leaf,0,&saved)==200 && !strcmp(saved.text,contents);
+  if(ok) ok = read_text(dir,leaf,TARGET,&saved)==200 && !strcmp(saved.text,contents);
   if(ok) ok = cJSON_AddStringToObject(out,"path",leaf) && add_document(out,&saved);
   free(saved.text);
   close(dir);
@@ -595,17 +703,26 @@ create_sample(const cJSON *in, cJSON *out) {
 int
 console_request(const char *action, const cJSON *in, const char *raw, size_t size, cJSON **out) {
   /* cJSON represents strings as C strings; reject embedded NUL before using them. */
-  if(!valid_utf8((const unsigned char *)raw, size)) return 400;
+  if(!console_valid_utf8((const unsigned char *)raw, size)) return 400;
   for(size_t i = 0; i+1 < size; i++)
     if(raw[i] == '\\' && raw[++i] == 'u' && size-i >= 5 && !memcmp(raw+i, "u0000", 5)) return 400;
   if(!(*out = cJSON_CreateObject())) return 500;
   if(!strcmp(action, "health")) { console_telemetry(*out); return 200; }
-  if(!strcmp(action, "inventory")) return inventory(*out);
+  int scan = !strcmp(action,"inventory");
   int sample = !strcmp(action, "sample");
-  int restoring = !strcmp(action, "restore");
-  if(!sample && !restoring && strcmp(action, "read") && strcmp(action, "write")) return 404;
-  pthread_mutex_lock(&file_lock);
-  int status = sample ? create_sample(in, *out) : file_action(in, restoring || !strcmp(action, "write"), restoring, *out);
-  pthread_mutex_unlock(&file_lock);
+  int audit = !strcmp(action,"audit");
+  if(!scan && !sample && !audit && strcmp(action,"read") && strcmp(action,"write") &&
+     strcmp(action,"versions") && strcmp(action,"version") && strcmp(action,"restore")) return 404;
+  console_lock();
+  int status;
+  if(scan) status = inventory(*out);
+  else if(audit) status = audit_list(*out);
+  else {
+    status = sample ? create_sample(in,*out) : file_action(in,action,*out);
+    const char *scope = sample ? "workspace" : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"scope"));
+    const char *path = sample ? SAMPLE_NAME : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"path"));
+    audit_record(action,scope,path,status,*out);
+  }
+  console_unlock();
   return status;
 }

@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,10 +9,13 @@
 #include <unistd.h>
 
 #include "agent.h"
-#include "cJSON.h"
+#include "diagnostics.h"
 
 #define RECEIPT "launcher.registered"
 #define SHORTCUT_URI "http://" AGENT_HOST ":" AGENT_PORT_STR "/"
+
+static atomic_int last_error;
+int launcher_error(void) { return last_error; }
 
 static int
 valid_params(const unsigned char *data, size_t len) {
@@ -76,8 +80,10 @@ inspect_file(struct launcher_file *file) {
     return 0;
   }
   struct stat st;
-  if(fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0 || st.st_size > 4 * 1024 * 1024) {
+  if(fstat(fd, &st)) { int err = errno; close(fd); errno = err; return -1; }
+  if(!S_ISREG(st.st_mode) || st.st_nlink != 1 || st.st_size < 0 || st.st_size > 4 * 1024 * 1024) {
     close(fd);
+    errno = EINVAL;
     return -1;
   }
   file->size = (size_t)st.st_size;
@@ -95,6 +101,27 @@ inspect_file(struct launcher_file *file) {
   if(file->valid(data, used)) free(data);
   else { file->damaged = data; file->repair = 1; }
   return 0;
+}
+
+/* Keep desktop bundle validation distinct from installed PS5 file checks. */
+void
+launcher_assets(cJSON *out) {
+  struct launcher_file files[] = {
+    {.path = LAUNCHER_DIR "/sce_sys/param.json", .name = "params", .valid = valid_params},
+    {.path = LAUNCHER_DIR "/sce_sys/icon0.png", .name = "icon", .valid = valid_icon},
+  };
+  for(size_t i = 0; i < sizeof(files)/sizeof(files[0]); i++) {
+    struct launcher_file *file = &files[i];
+#ifdef __PROSPERO__
+    const char *state = inspect_file(file) ? "unavailable" :
+                        !file->repair ? "ok" : file->damaged ? "invalid" : "missing";
+    free(file->damaged);
+#else
+    const asset_t *a = asset_find(i ? "launcher/icon0.png" : "launcher/param.json");
+    const char *state = !a ? "missing" : file->valid(a->data, a->size) ? "embedded" : "invalid";
+#endif
+    cJSON_AddStringToObject(out, file->name, state);
+  }
 }
 
 static int
@@ -145,15 +172,19 @@ ensure_directory(const char *path, mode_t mode) {
 }
 
 int
-launcher_install(const char *title, int (*initialize)(void), int (*install_title)(void)) {
+launcher_install_mode(const char *title, int (*initialize)(void), int (*install_title)(void), int force) {
   char app_dir[460], sys[512];
-  if(strlen(title) >= sizeof(app_dir)) return -1;
+  last_error = 0;
+  if(strlen(title) >= sizeof(app_dir)) { last_error = EINVAL; return -1; }
   strcpy(app_dir, title);
   char *slash = strrchr(app_dir, '/');
-  if(!slash || slash == app_dir) return -1;
+  if(!slash || slash == app_dir) { last_error = EINVAL; return -1; }
   *slash = 0;
   snprintf(sys, sizeof(sys), "%s/sce_sys", title);
-  if(ensure_directory(app_dir, 0700) || ensure_directory(title, 0755) || ensure_directory(sys, 0755)) return -1;
+  if(ensure_directory(app_dir, 0700) || ensure_directory(title, 0755) || ensure_directory(sys, 0755)) {
+    last_error = errno ? errno : -1;
+    return -1;
+  }
 
   struct launcher_file files[] = {
     {.name = "param.json", .valid = valid_params},
@@ -167,32 +198,51 @@ launcher_install(const char *title, int (*initialize)(void), int (*install_title
   for(size_t i = 0; i < count; i++) {
     snprintf(files[i].path, sizeof(files[i].path), "%s/%s", sys, files[i].name);
     if(inspect_file(&files[i])) {
+      last_error = errno ? errno : -1;
       startup_log("Cannot safely inspect %s", files[i].path);
       goto done;
     }
     if(files[i].repair) repair = 1;
   }
-  if(registered && !repair) {
+  /* A stale receipt does not authorize replacing another application's
+   * manifest. Only repair unidentified damaged metadata we already owned. */
+  if(files[0].damaged) {
+    cJSON *json = cJSON_ParseWithLength((const char *)files[0].damaged, files[0].size);
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(json, "titleId"));
+    int ours = id ? !strcmp(id, LAUNCHER_TITLE_ID) : registered;
+    cJSON_Delete(json);
+    if(!ours) {
+      last_error = EEXIST;
+      startup_log("Existing Media title cannot be identified as " LAUNCHER_TITLE_ID);
+      goto done;
+    }
+  }
+  if(registered && !repair && !force) {
     startup_log("Media shortcut previously registered");
     result = LAUNCHER_CACHED;
     goto done;
   }
   if(registered && unlinkat(root, RECEIPT, 0)) {
+    last_error = errno;
     startup_log("Cannot reset launcher registration receipt (errno %d)", errno);
     goto done;
   }
   int err = initialize();
   if(err) {
+    last_error = err;
     startup_log("sceAppInstUtilInitialize: 0x%08X", err);
     goto done;
   }
   for(size_t i = 0; i < count; i++) {
+    errno = 0;
     if(files[i].repair && restore_file(root, &files[i])) {
+      last_error = errno ? errno : -1;
       startup_log("Failed to restore %s (errno %d)", files[i].path, errno);
       goto done;
     }
   }
   if((err = install_title())) {
+    last_error = err;
     startup_log("Registering " LAUNCHER_TITLE_ID " failed: 0x%08X", err);
     goto done;
   }
@@ -202,7 +252,13 @@ launcher_install(const char *title, int (*initialize)(void), int (*install_title
   else startup_log("Registration receipt unavailable, will retry on startup");
   result = LAUNCHER_REGISTERED;
 done:
+  if(result != LAUNCHER_FAILED) last_error = 0;
   for(size_t i = 0; i < count; i++) free(files[i].damaged);
   if(root >= 0) close(root);
   return result;
+}
+
+int
+launcher_install(const char *title, int (*initialize)(void), int (*install_title)(void)) {
+  return launcher_install_mode(title, initialize, install_title, 0);
 }

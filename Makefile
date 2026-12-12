@@ -4,7 +4,7 @@ HOST_BIN    := dist/ps5-ai-agent-host
 PYTHON      ?= python3
 HOST_CC     ?= cc
 
-ifeq ($(filter host test-host test-integration fetch clean,$(MAKECMDGOALS)),)
+ifeq ($(filter host test-host test-integration test-reliability test-sanitize fetch clean,$(MAKECMDGOALS)),)
   ifndef PS5_PAYLOAD_SDK
     $(error PS5_PAYLOAD_SDK is undefined)
   endif
@@ -12,8 +12,9 @@ ifeq ($(filter host test-host test-integration fetch clean,$(MAKECMDGOALS)),)
 endif
 
 SRCS    := src/main.c src/server.c src/lan.c src/lan_network.c src/api.c src/https.c src/profile.c src/entropy.c src/platform.c src/launcher.c src/console.c src/telemetry.c \
+           src/history.c src/policies.c src/skill_store.c src/diagnostics.c src/updates.c \
            gen/assets.c .deps/src/cJSON/cJSON.c
-HEADERS := $(wildcard src/*.h) VERSION
+HEADERS := $(wildcard src/*.h) .deps/src/cJSON/cJSON.h VERSION
 ASSETS  := $(sort $(wildcard web/*)) $(wildcard skills/*/SKILL.md) launcher/param.json launcher/icon0.png
 ASSET_ENTRIES := $(foreach f,$(filter web/%,$(ASSETS)),/$(notdir $(f))=$(f)) \
                  $(foreach f,$(filter skills/% launcher/%,$(ASSETS)),$(f)=$(f)) cacert.pem=.deps/cache/cacert.pem
@@ -26,7 +27,7 @@ LIBS := -lmicrohttpd -lmbedtls -lmbedx509 -lmbedcrypto -lpthread
 PS5_OBJS  := $(patsubst %.c,.build/ps5/%.o,$(SRCS))
 HOST_OBJS := $(patsubst %.c,.build/host/%.o,$(SRCS))
 
-.PHONY: all host fetch verify test-host test-integration clean
+.PHONY: all host fetch verify test-host test-integration test-reliability test-sanitize clean
 
 all: $(BIN) verify
 
@@ -35,13 +36,15 @@ host: $(HOST_BIN)
 fetch:
 	./scripts/deps.sh fetch
 
-.deps/cache/cacert.pem .deps/src/cJSON/cJSON.c:
-	./scripts/deps.sh fetch
+# These files are produced together. Order their creation before both library
+# builds so parallel make jobs never download or copy the same file at once.
+.deps/cache/cacert.pem .deps/src/cJSON/cJSON.c .deps/src/cJSON/cJSON.h: | fetch
+	@test -s "$@"
 
-.deps/ps5/.stamp: scripts/deps.sh src/mbedtls_user_config.h
+.deps/ps5/.stamp: scripts/deps.sh src/mbedtls_user_config.h | fetch
 	./scripts/deps.sh ps5
 
-.deps/host/.stamp: scripts/deps.sh src/mbedtls_user_config.h
+.deps/host/.stamp: scripts/deps.sh src/mbedtls_user_config.h | fetch
 	./scripts/deps.sh host
 
 gen/assets.c: scripts/gen-assets.py $(ASSETS) .deps/cache/cacert.pem
@@ -70,6 +73,8 @@ verify: $(BIN)
 test-host: $(HOST_BIN)
 	$(PYTHON) tests/verify_native.py
 	$(PYTHON) tests/verify_startup.py
+	$(PYTHON) tests/verify_notifications.py
+	$(PYTHON) tests/verify_registration.py
 
 # Each suite owns port 3010 in turn. Keep browser sessions independent.
 test-integration: test-host
@@ -82,6 +87,25 @@ test-integration: test-host
 	$(PYTHON) tests/verify_first_run.py
 	$(PYTHON) tests/verify_console_ui.py
 	$(PYTHON) tests/verify_device_flow.py
+	$(PYTHON) tests/verify_policies.py
+	$(PYTHON) tests/verify_chat_ui.py
+	$(PYTHON) tests/verify_history.py
+	$(PYTHON) tests/verify_files_ui.py
+	$(PYTHON) tests/verify_skills.py
+	$(PYTHON) tests/verify_diagnostics.py
+	$(PYTHON) tests/verify_updates.py
+	$(PYTHON) tests/verify_ps5_ui.py
+	$(PYTHON) tests/verify_usb.py
+
+test-sanitize: $(HOST_BIN)
+	$(PYTHON) tests/verify_sanitized.py
+
+SOAK_SECONDS ?= 0
+test-reliability: $(HOST_BIN)
+	$(PYTHON) tests/verify_resume.py
+	$(PYTHON) tests/verify_virtual_day.py
+	$(PYTHON) tests/verify_faults.py
+	$(PYTHON) tests/verify_endurance.py --soak-seconds $(SOAK_SECONDS)
 
 clean:
 	rm -rf .build gen $(BIN) $(BIN).sha256 $(HOST_BIN)

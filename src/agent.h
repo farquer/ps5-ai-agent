@@ -70,6 +70,8 @@ int https_request(const char *host, const char *method, const char *path,
 int lan_start(void);
 struct MHD_Daemon *server_for_tls(const char *origin);
 int server_start(unsigned short port);
+void server_stop(void);
+void lan_resume(void);
 
 const char *local_status(void);
 const char *lan_status(void);

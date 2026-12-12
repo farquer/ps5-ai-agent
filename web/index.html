@@ -1,10 +1,15 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PS5 AI Agent</title><link rel="stylesheet" href="style.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PS5 AI Agent</title><link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="files.css">
+<link rel="stylesheet" href="diagnostics.css">
+<link rel="stylesheet" href="skill-center.css">
+<link rel="stylesheet" href="agent-tools.css"></head>
 <body><header><strong>PS5 <b>AI Agent</b></strong><span id="device"></span></header>
 <p id="startup">正在加载界面… Loading… <a href="/api/status">查看服务状态 / Check service status</a></p>
 <div class="layout" id="app" hidden><nav aria-label="Navigation"></nav><main><h1 id="title"></h1>
 <p id="directNotice" hidden></p>
 <section id="assistant">
+<p id="consoleHint" data-t="consoleHint" hidden></p>
 <article id="consoleTools" hidden><h2 data-t="consoleTitle"></h2>
 <button id="refreshTools" data-t="refreshTools"></button>
 <div id="snapshot" hidden><p id="volumeInfo"></p><meter id="volumeUsage" min="0" max="1" hidden></meter><dl id="readings"></dl>
@@ -15,8 +20,10 @@
 <button id="useReport" data-t="useReport"></button>
 <div id="samplePanel" hidden><p data-t="sampleHelp"></p>
 <button id="createSample" data-t="createSample"></button></div></div>
-<p id="toolMessage" role="status"></p></article><article><h2 data-t="workspace"></h2><p data-t="intro"></p><label class="button" for="file" data-t="choose"></label><input id="file" type="file" accept="text/*,.json,.ini,.cfg,.md"><p id="filename" role="status"></p></article>
+<p id="toolMessage" role="status"></p></article>
+<article id="browserImport"><h2 data-t="workspace"></h2><p data-t="intro"></p><label class="button" for="file" data-t="choose"></label><input id="file" type="file" accept="text/*,.json,.ini,.cfg,.md"></article>
 <article id="editor" hidden>
+<p id="filename" role="status"></p>
 <p id="backupState" role="status" hidden></p>
 <button id="restore" hidden data-t="restore"></button>
 <div id="fanPanel" hidden><button id="fanDisplay"></button></div>
@@ -24,11 +31,17 @@
 <label for="proposal" data-t="proposal"></label><textarea id="proposal" rows="7"></textarea><button id="review" data-t="review"></button></article>
 <article id="snapshotAnswer" hidden><h2 data-t="answer"></h2><pre id="answerText"></pre></article>
 <article id="approval" hidden><h2 data-t="approval"></h2><p id="approvalTarget" dir="ltr"></p><p id="approvalPlan"></p><div class="compare"><div><h3 data-t="before"></h3><pre id="before"></pre></div><div><h3 data-t="after"></h3><pre id="after"></pre></div></div><button id="deny" data-t="deny"></button> <button id="allow" class="primary" data-t="allow"></button></article></section>
-<section id="updates" hidden><article><h2 data-t="project"></h2><p data-t="releaseInfo"></p><button id="check" data-t="check"></button><p id="release" role="status"></p></article><article><h2 data-t="catalog"></h2><p data-t="catalogInfo"></p></article></section>
+<section id="files" hidden></section>
+<section id="memory" hidden></section>
+<section id="skills" hidden></section>
+<section id="diagnostics" hidden></section>
+<section id="updates" hidden><article id="updateManager" hidden></article><article><h2 data-t="project"></h2><p data-t="releaseInfo"></p><button id="check" data-t="check"></button><p id="release" role="status"></p></article><article><h2 data-t="catalog"></h2><p data-t="catalogInfo"></p></article></section>
 <section id="models" hidden><article><label for="provider" data-t="provider"></label><select id="provider"></select>
 <p id="providerInfo" hidden></p><label for="model" data-t="model"></label><input id="model" maxlength="120" autocomplete="off"><label for="key" data-t="key"></label><input type="password" autocomplete="off" id="key"><button id="saveProfile" data-t="saveProfile"></button> <button id="removeProfile" data-t="removeProfile"></button><p id="profileStatus" role="status"></p><button id="sync" data-t="sync"></button><select id="catalogList" aria-label="Model IDs" hidden></select><p id="keyInfo" data-t="modelInfo"></p>
-<p id="wbGuide" data-t="wbGuide" hidden></p></article></section>
+<p id="wbGuide" data-t="wbGuide" hidden></p></article>
+<article id="providerTest" hidden></article></section>
 <section id="settings" hidden>
+<article id="policyPanel" hidden></article>
 <article id="connectionPanel" hidden>
 <h2 data-t="serviceState"></h2>
 <dl id="services">
@@ -40,4 +53,9 @@
 <a href="/api/status" data-t="serviceJson"></a>
 </article>
 <article><label for="theme" data-t="theme"></label><select id="theme"></select><label for="lang" data-t="language"></label><select id="lang"></select></article><article><h2 data-t="permissions"></h2><p data-t="permInfo"></p><button id="revoke" data-t="revoke"></button></article></section>
-<p id="notice" role="status"></p></main></div><script src="workbuddy-sdk.js"></script><script src="workbuddy.js"></script><script src="app.js"></script></body></html>
+<p id="notice" role="status"></p></main></div><script src="workbuddy-sdk.js"></script><script src="workbuddy.js"></script><script src="app.js"></script>
+<script src="agent-tools.js"></script>
+<script src="skill-center.js"></script>
+<script src="diagnostics.js"></script>
+<script src="files.js"></script>
+<script src="update-manager.js"></script></body></html>

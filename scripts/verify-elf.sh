@@ -57,8 +57,17 @@ for section in sections:
 optional = {b"sceKernelGetCpuTemperature",b"sceKernelGetSocSensorTemperature",b"sceKernelGetCurrentFanDuty",
             b"sceKernelGetHwModelName",b"sceKernelGetSystemSwVersion"}
 check("optional hardware readings do not require hard imports", bool(imports) and not imports & optional)
+check("optional notification and language exports are resolved at runtime",
+      all(sym in data and sym not in imports for sym in
+          [b"sceKernelSendNotificationRequest", b"sceSystemServiceParamGetInt"]))
+check("installer lifecycle and optional title-specific registration",
+      {b"sceAppInstUtilInitialize",b"sceAppInstUtilTerminate",b"sceAppInstUtilAppInstallAll"} <= imports and
+      b"sceAppInstUtilAppInstallTitleDir" not in imports and b"Wudg3Xe3heE" in data)
+check("PS5 SDK random device fallback", b"/dev/random\0" in data and b"/dev/urandom\0" not in data)
 check("desktop mount simulation disabled", b"PS5_AI_AGENT_TEST_MOUNTS" not in data)
-for name in ["launcher/param.json", "launcher/icon0.png", "web/index.html", "web/style.css", "web/app.js", "web/workbuddy-sdk.js", "web/workbuddy.js"]:
+for name in ["launcher/param.json","launcher/icon0.png"] + [
+        str(path.relative_to(root)) for path in sorted((root / "web").glob("*")) +
+        sorted((root / "skills").glob("*/SKILL.md")) if path.is_file()]:
     content = (root / name).read_bytes()
     check("embeds current " + name, bool(content) and content in data)
 params = json.loads((root / "launcher/param.json").read_bytes())
@@ -101,6 +110,8 @@ for s in secs:
 PY
 )"
 echo "DT_NEEDED: $(echo ${needed})"
+if grep -q '^libSceSystemService' <<<"$needed"; then fail "optional language module required"; fi
+pass "system language module remains optional"
 for lib in libkernel_web libSceLibcInternal libSceNet libSceAppInstUtil; do
   grep -q "^${lib}" <<<"${needed}" || fail "missing DT_NEEDED ${lib}"
   pass "links ${lib}"

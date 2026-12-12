@@ -141,7 +141,7 @@ bind_http(unsigned short port, uint32_t ip, const char *origin, const struct lan
   addr.sin_family = AF_INET;
   addr.sin_port = htons(port);
   addr.sin_addr.s_addr = htonl(ip);
-  return MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_THREAD_PER_CONNECTION,
+  return MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_THREAD_PER_CONNECTION | MHD_USE_ITC,
                           port, network ? accept_lan : NULL, (void *)network, &on_request, (void *)origin,
                           MHD_OPTION_SOCK_ADDR_LEN, (socklen_t)sizeof(addr), (const struct sockaddr *)&addr,
                           MHD_OPTION_CONNECTION_LIMIT, (unsigned)16,
@@ -149,9 +149,19 @@ bind_http(unsigned short port, uint32_t ip, const char *origin, const struct lan
                           MHD_OPTION_NOTIFY_COMPLETED, &on_completed, NULL, MHD_OPTION_END);
 }
 
+/* The main thread owns the loopback listener for the life of the process. */
+static struct MHD_Daemon *local_http;
+
 int
 server_start(unsigned short port) {
-  return bind_http(port, INADDR_LOOPBACK, "http://" AGENT_HOST ":" AGENT_PORT_STR, NULL) ? 0 : -1;
+  local_http = bind_http(port, INADDR_LOOPBACK, "http://" AGENT_HOST ":" AGENT_PORT_STR, NULL);
+  return local_http ? 0 : -1;
+}
+
+void
+server_stop(void) {
+  if(local_http) MHD_stop_daemon(local_http);
+  local_http = NULL;
 }
 
 struct MHD_Daemon *

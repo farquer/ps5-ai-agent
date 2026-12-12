@@ -18,6 +18,7 @@
 #include "psa/crypto.h"
 
 #include "agent.h"
+#include "updates.h"
 
 #define IO_TIMEOUT_SECONDS 60
 #define HEADER_MAX 65536
@@ -244,11 +245,34 @@ response_complete(const char *raw, size_t len) {
   return 0;
 }
 
-int
-https_request(const char *host, const char *method, const char *path,
-              const char *headers, const char *body, size_t size,
-              https_result_t *out) {
-  const size_t cap = PROVIDER_RESPONSE_MAX + HEADER_MAX;
+/* Keep redirects disabled for all provider requests. A release GET can
+ * inspect one Location header before the response buffer is compacted. */
+static char *
+release_location(const char *raw, size_t len) {
+  const char *end = find_header_end(raw, len), *value;
+  if(!end || (size_t)(end - raw) > HEADER_MAX || memchr(raw, 0, end - raw)) return NULL;
+  const char *location = NULL;
+  size_t size = 0;
+  for(const char *line = raw; line < end - 2;) {
+    const char *next = strstr(line, "\r\n");
+    if(!next) return NULL;
+    if(header_is(line, "Location", &value)) {
+      if(location || value >= next || next - value > 4096) return NULL;
+      for(const char *p = value; p < next; ++p)
+        if((unsigned char)*p < 33 || (unsigned char)*p > 126 || *p == '\\' || *p == '#') return NULL;
+      location = value;
+      size = (size_t)(next - value);
+    }
+    line = next + 2;
+  }
+  return location ? strndup(location, size) : NULL;
+}
+
+static int
+request(const char *host, const char *method, const char *path,
+        const char *headers, const char *body, size_t size,
+        https_result_t *out, const char *accept, size_t limit, char **location) {
+  const size_t cap = limit + HEADER_MAX;
   mbedtls_ssl_context ssl;
   mbedtls_ssl_config conf;
   char *request = NULL, *raw = NULL;
@@ -275,8 +299,8 @@ https_request(const char *host, const char *method, const char *path,
   }
 
   n = asprintf(&request, "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: ps5-ai-agent/" VERSION_TAG
-               "\r\nAccept: application/json\r\nConnection: close\r\nContent-Length: %zu\r\n%s\r\n",
-               method, path, host, size, headers);
+               "\r\nAccept: %s\r\nConnection: close\r\nContent-Length: %zu\r\n%s\r\n",
+               method, path, host, accept, size, headers);
   if(n < 0) { request = NULL; goto done; }
   if(ssl_write_all(&ssl, request, (size_t)n) || ssl_write_all(&ssl, body, size)) goto done;
 
@@ -291,6 +315,7 @@ https_request(const char *host, const char *method, const char *path,
     if(response_complete(raw, len)) break;
   }
   raw[len] = 0;
+  if(location) *location = release_location(raw, len);
   parse_response(raw, len, out);
   if(out->status) {
     ret = 0;
@@ -307,4 +332,42 @@ done:
   mbedtls_ssl_free(&ssl);
   mbedtls_ssl_config_free(&conf);
   return ret;
+}
+
+int
+https_request(const char *host, const char *method, const char *path,
+              const char *headers, const char *body, size_t size,
+              https_result_t *out) {
+  return request(host, method, path, headers, body, size, out, "application/json",
+                 PROVIDER_RESPONSE_MAX, NULL);
+}
+
+int
+https_update_get(const char *path, size_t expected, https_result_t *out) {
+  if(!path)
+    return request("api.github.com", "GET", "/repos/farquer/ps5-ai-agent/releases/latest",
+                   "", NULL, 0, out, "application/vnd.github+json", UPDATE_META_MAX, NULL);
+
+  /* The caller generates the initial path solely from the validated tag.
+   * GitHub's signed URL stays private and cannot change the host or repo. */
+  static const char host[] = "release-assets.githubusercontent.com";
+  static const char prefix[] = "https://release-assets.githubusercontent.com/github-production-release-asset/1492302896/";
+  char *location = NULL;
+  if(expected > UPDATE_ELF_MAX) return -1;
+  int rc = request("github.com", "GET", path, "", NULL, 0, out,
+                   "application/octet-stream", expected, &location);
+  if(!rc && out->status == 302) {
+    free(out->body);
+    memset(out, 0, sizeof(*out));
+    rc = -1;
+    if(location && !strncmp(location, prefix, sizeof(prefix)-1)) {
+      const char *id = location + sizeof(prefix)-1;
+      size_t n = strspn(id, "0123456789abcdefABCDEF-");
+      if(n == 36 && (id[n] == '?' || !id[n]))
+        rc = request(host, "GET", location + 8 + strlen(host), "", NULL, 0, out,
+                     "application/octet-stream", expected, NULL);
+    }
+  }
+  free(location);
+  return rc;
 }

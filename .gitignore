@@ -4,3 +4,4 @@ gen/
 dist/ps5-ai-agent.elf
 dist/ps5-ai-agent.elf.sha256
 dist/ps5-ai-agent-host
+__pycache__/

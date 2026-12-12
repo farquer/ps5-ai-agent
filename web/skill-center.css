@@ -1,0 +1,12 @@
+#skills .skill-row{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}
+#skills .skill-row h2{margin-right:auto}
+#skills article{min-width:0}
+#skills summary{cursor:pointer;color:var(--accent)}
+#skills details,#skills textarea{margin-bottom:1rem}
+#skills textarea,#skills pre{font: .94rem/1.55 ui-monospace,monospace;tab-size:2}
+#skills code{display:block;font-size:.82rem;overflow-wrap:anywhere;word-break:break-all;color:var(--soft);margin:.75rem 0}
+#skills #skillOrigin,#skills #skillAction{overflow-wrap:anywhere;font-weight:600}
+#skills #skillOrigin{color:var(--accent)}
+#skills #skillDecision{border-color:var(--accent)}
+#skills .skill-row:focus-within label.button{outline:2px solid var(--accent);outline-offset:2px}
+#skills #skillCenterNotice:not(:empty){border-left:3px solid var(--accent);padding:.6rem .9rem;background:var(--panel)}

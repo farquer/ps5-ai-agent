@@ -1,6 +1,15 @@
 'use strict';
 
+// File Manager uses this hint for unsupported browser actions. Only the
+// serving socket determines which clients may perform local operations.
+const playStationBrowser = /PlayStation/i.test(navigator.userAgent || '');
 const strings = {
+  consoleHint:['请从主机目录选择文件。要导入或下载浏览器文件，请用手机或电脑打开设置中的局域网地址。',
+    'Choose a file from the console inventory. For browser imports and downloads, open the LAN address in Settings on a phone or computer.'],
+  files:['文件管理','Files'], memory:['对话与记忆','Chat & memory'],
+  diagnostics:['诊断','Diagnostics'], skills:['技能中心','Skills'],
+  policyDenied:['当前主机策略不允许此操作。','Console policy does not allow this action.'],
+  disabledSkill:['技能未启用，请检查技能中心。','Skill unavailable. Check Skills.'],
   createSample:['创建测试文件并打开','Create and open test file'],
   sampleHelp:['在工作区新建 agent-sample.ini，可直接测试修改、备份和恢复。已有文件不会被覆盖。','Create agent-sample.ini in the workspace to test edits, backups and recovery. Existing files are never overwritten.'],
   sampleExists:['测试文件已存在，请刷新目录后打开。','The test file already exists. Refresh the list and open it.'],
@@ -84,7 +93,16 @@ const strings = {
   rejected:['修改已拒绝。','Changes rejected.'],exported:['已创建下载副本。','Download prepared.']
 };
 const $ = id => document.getElementById(id);
-const pages = ['assistant','updates','models','settings'];
+if (playStationBrowser) {
+  document.documentElement.classList.add('ps5-browser');
+  $('browserImport').hidden = $('copyText').hidden = true;
+  $('consoleHint').hidden = false;
+  strings.manualAction = ['预览传递文本','Preview transfer text'];
+  strings.manualHelp = ['需要复制或粘贴时，请在手机或电脑上打开助手并重新选择文件。','For copy and paste, open Assistant on a phone or computer and select the file there.'];
+  strings.manualInfo = ['此模式只整理文本。建议在手机或电脑上手动传递。','This mode prepares text only. Use a phone or computer for manual transfer.'];
+  strings.manualPreview = ['核对文本','Review text'];
+}
+const pages = ['assistant','updates','models','settings','files','memory','diagnostics','skills'];
 const providers = ['OpenAI / Codex','Claude','Grok','DeepSeek','豆包 / Ark','OpenRouter','Qwen / DashScope','Kimi','Zhipu GLM','WorkBuddy','Cursor','豆包工作'];
 const wb = window.PS5WorkBuddy || {available:false};
 const manual = () => ['Cursor','豆包工作'].includes($('provider').value);
@@ -92,7 +110,9 @@ const isBuddy = () => $('provider').value === 'WorkBuddy';
 let wbReady = false;
 const buddyAvailable = () => wbReady && wb.available;
 const unavailable = () => isBuddy() && !buddyAvailable();
-const readOnly = () => reportMode || $('skill').value === 'ps5-file-review';
+const policyLocked = () => consoleFile && (consoleFile.readOnly ||
+  (window.AgentPolicy && !window.AgentPolicy.canWrite(consoleFile.scope,consoleFile.path)));
+const readOnly = () => policyLocked() || reportMode || $('skill').value === 'ps5-file-review';
 let previousVersion = null, restoring = false, reviewDraft = '', backupBlocked = false;
 let wbSignedIn = false, wbBusy = false;
 // Embedded browsers may block persistent storage. Keep preferences usable in this tab.
@@ -148,7 +168,7 @@ function renderStatus() {
   $('lanState').textContent = runtime.lanUrl || (runtime.lan === 'disabled' ? t('lanDisabled') : runtime.lan === 'waiting' ? t('lanWaiting') : runtime.lan);
   $('lanHelp').textContent = t(help[runtime.lan] || 'lanFail');
 }
-async function getWithTimeout(url, options, milliseconds) {
+async function getWithTimeout(url, options, milliseconds, read = res => res) {
   const controller = window.AbortController ? new AbortController() : null;
   if (controller) options.signal = controller.signal;
   let timer;
@@ -158,14 +178,15 @@ async function getWithTimeout(url, options, milliseconds) {
       reject(Error('Timeout'));
     },milliseconds);
   });
-  try { return await Promise.race([fetch(url,options),timeout]); }
+  try { return await Promise.race([fetch(url,options).then(read),timeout]); }
   finally { clearTimeout(timer); }
 }
 async function checkStatus() {
   try {
-    const res = await getWithTimeout('/api/status',{cache:'no-store'},8000);
-    if (!res.ok) throw Error();
-    const info = await res.json();
+    const info = await getWithTimeout('/api/status',{cache:'no-store'},8000,res => {
+      if (!res.ok) throw Error();
+      return res.json();
+    });
     if (!info.platform || !info.version) throw Error();
     runtime = info;
     connection = 'connected';
@@ -175,6 +196,10 @@ async function checkStatus() {
   }
   renderStatus();
   $('consoleTools').hidden = !runtime || !runtime.consoleTools;
+  document.querySelectorAll('nav [data-native]').forEach(button => {
+    button.hidden = !!runtime && !runtime.consoleTools;
+  });
+  document.dispatchEvent(new Event('agent-status'));
 }
 function renderRecipient() {
   $('recipient').textContent = [$('provider').value,manual() ? t('manual') : $('model').value,name,reportMode ? t('privacy') : ''].filter(Boolean).join(' · ');
@@ -182,23 +207,24 @@ function renderRecipient() {
 function renderEditorState() {
   const busy = generating || writing, locked = readOnly();
   const file = consoleFile && !consoleFile.readOnly;
-  $('generate').disabled = busy || unavailable() || (isBuddy() && !wbSignedIn);
+  const blockedSkill = $('skill').value && window.AgentSkills && window.AgentSkills.loaded && !window.AgentSkills.active($('skill').value);
+  $('generate').disabled = blockedSkill || busy || unavailable() || (isBuddy() && !wbSignedIn);
   $('review').disabled = busy || locked || backupBlocked;
   $('review').hidden = locked;
   $('proposal').readOnly = locked || busy;
-  $('skill').disabled = reportMode || !!(consoleFile && consoleFile.readOnly) || busy;
+  $('skill').disabled = reportMode || !!policyLocked() || busy;
   $('instruction').readOnly = busy;
-  $('allow').disabled = busy;
+  $('allow').disabled = busy || locked;
   $('provider').disabled = busy || wbBusy;
   $('model').disabled = $('catalogList').disabled = busy || unavailable();
   for (const id of ['consoleFiles','file','useReport','revoke']) $(id).disabled = writing;
   $('refreshTools').disabled = writing || toolMessage === 'loadingTools';
-  $('createSample').disabled = writing || generating || !$('editor').hidden;
+  $('createSample').disabled = (window.AgentPolicy && !window.AgentPolicy.canWrite('workspace','agent-sample.ini')) || writing || generating || !$('editor').hidden;
   $('openConsole').disabled = writing || !$('consoleFiles').value;
   $('restore').hidden = !file || locked || !previousVersion || backupBlocked;
   $('restore').disabled = $('fanDisplay').disabled = busy;
   $('backupState').hidden = !consoleFile;
-  $('backupState').textContent = t(consoleFile && consoleFile.readOnly ? 'logOnly' : backupBlocked ? 'backupError' : previousVersion ? 'backupReady' : 'backupHint');
+  $('backupState').textContent = t(policyLocked() ? 'logOnly' : consoleFile && consoleFile.readOnly ? 'logOnly' : backupBlocked ? 'backupError' : previousVersion ? 'backupReady' : 'backupHint');
   const fan = file && consoleFile.scope === 'fan' && !locked && !backupBlocked;
   $('fanPanel').hidden = !fan;
   if (fan) $('fanDisplay').textContent = t(/^[ \t]*show_status[ \t]*=[ \t]*1\b/m.test(source) ? 'statusOff' : 'statusOn');
@@ -253,11 +279,39 @@ function render() {
   $('release').textContent = tag || (releaseStatus ? t(releaseStatus) : '');
   options('theme',['light','dark','system'].map(k=>[k,t(k)]),mode);
   options('lang',[['zh','简体中文'],['en','English'],['system',t('system')]],pref('lang','system'));
+  document.dispatchEvent(new Event('agent-render'));
 }
 for (const key of pages) {
   const button = document.createElement('button');
+  button.dataset.page = key;
+  if (['files','memory','diagnostics','skills'].includes(key)) button.dataset.native = 'true';
   button.onclick = () => { page = key; notice = ''; render(); };
   document.querySelector('nav').appendChild(button);
+}
+if (playStationBrowser) {
+  // PlayStation WebKit can send ordinary directional key events. Scope
+  // them to navigation so native editing, selection and scrolling survive.
+  const nav = document.querySelector('nav');
+  nav.addEventListener('keydown',event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const code = event.keyCode || {ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40}[event.key];
+    if (!code || code < 37 || code > 40) return;
+    const items = Array.from(nav.querySelectorAll('button:not([hidden]):enabled'));
+    const index = items.indexOf(event.target);
+    const next = items[index + (code < 39 ? -1 : 1)];
+    if (index < 0 || !next) return;
+    event.preventDefault();
+    next.focus();
+  });
+  // Escape can only reject an active comparison. Never map a key to approval.
+  $('approval').addEventListener('keydown',event => {
+    if (event.defaultPrevented || (event.key !== 'Escape' && event.keyCode !== 27) ||
+        $('approval').hidden || writing) return;
+    event.preventDefault();
+    const back = restoring ? $('restore') : $('review');
+    $('deny').click();
+    back.focus();
+  });
 }
 for (const key of ['theme','lang']) $(key).onchange = () => { save(key,$(key).value); render(); };
 if (color.addEventListener) color.addEventListener('change',render);
@@ -425,6 +479,8 @@ $('allow').onclick = async () => {
 };
 $('revoke').onclick = () => { clearFile(); refreshId++; snapshot = null; toolMessage = ''; notice = 'cleared'; render(); };
 $('check').onclick = async () => {
+  // The console's native update manager already performs this check over TLS.
+  if (playStationBrowser && !$('updateManager').hidden) return;
   $('check').disabled = true; tag = ''; releaseStatus = 'checking'; render();
   try {
     const res = await getWithTimeout('https://api.github.com/repos/farquer/ps5-ai-agent/releases/latest',{credentials:'omit'},12000);
@@ -439,11 +495,14 @@ $('check').onclick = async () => {
   finally { $('check').disabled = false; render(); }
 };
 async function consoleRequest(action, data = {}) {
-  const res = await fetch('/api/console/' + action, {
+  const dataOut = await getWithTimeout('/api/console/' + action, {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+  },action.startsWith('updates/') ? 120000 : 30000,res => {
+    if (!res.ok) throw Object.assign(Error(),{status:res.status});
+    return res.json();
   });
-  if (!res.ok) throw Object.assign(Error(),{status:res.status});
-  return res.json();
+  if (['write','restore','sample'].includes(action) && window.AgentPolicy) window.AgentPolicy.afterWrite();
+  return dataOut;
 }
 
 function renderTools() {
@@ -476,7 +535,7 @@ function renderTools() {
   replaceNodes($('readings'),readings);
   $('samplePanel').hidden = !inventory.files || inventory.files.some(file =>
     file.scope !== 'app' && file.path === 'agent-sample.ini');
-  $('createSample').disabled = writing || generating || !$('editor').hidden;
+  $('createSample').disabled = (window.AgentPolicy && !window.AgentPolicy.canWrite('workspace','agent-sample.ini')) || writing || generating || !$('editor').hidden;
   const select = $('consoleFiles'), previous = select.value, entries = [];
   if (inventory.fanConfig) entries.push(new Option(inventory.fanConfig,'fan'));
   for (const file of inventory.files || []) {
@@ -568,7 +627,7 @@ $('openConsole').onclick = async () => {
     consoleFile = Object.assign(target,{revision:file.revision, readOnly:!!file.readOnly});
     previousVersion = file.backup || null;
     backupBlocked = !!file.backupUnavailable;
-    if (file.readOnly) $('skill').value = 'ps5-file-review';
+    if (policyLocked()) $('skill').value = 'ps5-file-review';
     showDocument(target.scope === 'app' ? '/data/homebrew/' + target.path : target.path,file.text);
   } catch (err) { if (token === generation) { toolMessage = 'toolError'; renderTools(); } }
 };
@@ -589,18 +648,24 @@ $('useReport').onclick = () => {
 };
 
 
-async function providerRequest(path, extras) {
+async function providerRequest(path, extras, valid = null) {
+  const token = generation;
   const provider = $('provider').value;
   if (unavailable() || manual()) throw Error(t('unsupported'));
-  if (isBuddy()) return wb.request(path, Object.assign({model:$('model').value.trim()},extras));
-  const key = $('key').value.trim();
-  
-  const res = await fetch('/api/' + path,{
+  const key = $('key').value.trim(), model = $('model').value.trim();
+  if (window.AgentPolicy) await window.AgentPolicy.checkAI(extras.skill);
+  else if (runtime && runtime.consoleTools) throw Error(t('policyDenied'));
+  if ((valid && !valid()) || (path === 'edit' && extras.mode !== 'chat' && token !== generation) ||
+      provider !== $('provider').value || model !== $('model').value.trim() || key !== $('key').value.trim())
+    throw Error(t('policyDenied'));
+  if (isBuddy()) return wb.request(path, Object.assign({model},extras));
+  return getWithTimeout('/api/' + path,{
     method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(Object.assign({provider,key,model:$('model').value.trim()},extras))
+    body:JSON.stringify(Object.assign({provider,key,model},extras))
+  },100000,async res => {
+    if (!res.ok) throw Error((await res.text()).slice(0,120));
+    return res.json();
   });
-  if (!res.ok) throw Error((await res.text()).slice(0,120));
-  return res.json();
 }
 $('sync').onclick = async () => {
   const provider = $('provider').value;
@@ -623,9 +688,17 @@ $('generate').onclick = async () => {
   const token = generation;
   const instruction = $('instruction').value.trim();
   if (manual()) {
+    const recipient = $('provider').value, skill = $('skill').value;
+    try {
+      if (window.AgentPolicy) await window.AgentPolicy.checkAI(skill);
+      else if (runtime && runtime.consoleTools) throw Error();
+    } catch (e) { notice = 'policyDenied'; render(); return; }
+    if (token !== generation || recipient !== $('provider').value || instruction !== $('instruction').value.trim() ||
+        skill !== $('skill').value) return;
     cancelReview();
     const text = [t(readOnly() ? 'manualAsk' : 'manualEdit'),instruction,
-      JSON.stringify({skill:$('skill').value,document:source},null,2)].filter(Boolean).join('\n');
+      JSON.stringify({skill:$('skill').value,document:source,
+        prompt:$('skill').value && window.AgentSkills ? window.AgentSkills.prompt($('skill').value) || undefined : undefined},null,2)].filter(Boolean).join('\n');
     $('manualText').value = text;
     $('manualPanel').hidden = false;
     notice = '';
@@ -641,7 +714,8 @@ $('generate').onclick = async () => {
   render();
   let result;
   try {
-    result = await providerRequest('edit',{instruction,content:source,skill:$('skill').value});
+    result = await providerRequest('edit',{instruction,content:source,
+      skill:policyLocked() ? 'ps5-file-review' : $('skill').value});
   } catch (err) {
     if (token === generation) $('notice').textContent = err.message;
     return;
@@ -736,5 +810,6 @@ if (wb.ready) wb.ready.then(() => {
 });
 $('startup').hidden = true;
 $('app').hidden = false;
+if (playStationBrowser) document.querySelector('nav [aria-current="page"]').focus();
 checkStatus();
 setInterval(() => { if (!document.hidden) checkStatus(); }, 15000);
