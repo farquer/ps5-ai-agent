@@ -8,6 +8,8 @@ const {webcrypto} = require('node:crypto');
 const load = name => fs.readFileSync(path.join(__dirname,'../web',name),'utf8');
 const wrapper = load('workbuddy.js');
 const sdk = load('workbuddy-sdk.js');
+assert.doesNotMatch(sdk, /miniprogram|wx[0-9a-f]{16}/i);
+assert.match(sdk, /workBuddyPkce;workBuddyExchanges=new Map/);
 const root = 'https://192.0.2.10:3010/';
 const app = {
   endpoint:'https://demo.workbuddy.link', publishableKey:'wbpk_DEMO_FIXTURE',

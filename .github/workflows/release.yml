@@ -32,11 +32,20 @@ jobs:
       - name: Cross-compile and verify ELF
         run: make
 
-      - name: Desktop regression tests
+      - name: Desktop API and startup tests
+        run: make test-host
+
+      - name: Direct and paired LAN tests
+        shell: bash
         run: |
-          make test-host
-          python3 tests/verify_direct_lan.py
-          python3 tests/verify_lan.py
+          for suite in tests/verify_direct_lan.py tests/verify_lan.py; do
+            echo "Running $suite"
+            if ! python3 -u "$suite" 2>&1 | tee "$RUNNER_TEMP/lan-test.log"; then
+              line=$(sed -nE 's/.*File "[^"]*verify_(direct_)?lan.py", line ([0-9]+).*/\2/p' "$RUNNER_TEMP/lan-test.log" | tail -1)
+              echo "::error file=$suite,line=${line:-1}::LAN regression failed in $suite"
+              exit 1
+            fi
+          done
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

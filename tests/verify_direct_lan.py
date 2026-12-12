@@ -26,7 +26,10 @@ def local_interfaces():
             continue
         for addr in interface["addr_info"]:
             local = ipaddress.ip_interface(f"{addr['local']}/{addr['prefixlen']}")
-            if any(local.ip in subnet for subnet in PRIVATE):
+            network = local.network
+            if (network.prefixlen <= 30 and
+                    local.ip not in (network.network_address, network.broadcast_address) and
+                    any(network.subnet_of(subnet) for subnet in PRIVATE)):
                 yield local
 
 
@@ -105,7 +108,7 @@ def check_subnet(interfaces, selected):
         return
     try:
         code, _ = request(str(selected.ip), "/", source=str(other.ip))
-    except (ConnectionResetError, http.client.RemoteDisconnected):
+    except (ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected):
         pass
     else:
         assert code == 403, code
@@ -131,7 +134,10 @@ def exercise(data):
             print("PASS no private IPv4, waiting with local access")
             print("SKIP direct HTTP and port recovery (requires an active private IPv4)")
             return
-        selected = interfaces[0]
+        # The kernel's getifaddrs order need not match iproute2 on multi-NIC VMs.
+        selected = next((item for item in interfaces
+                         if info["lanUrl"] == f"http://{item.ip}:{PORT}"), None)
+        assert selected is not None, "LAN listener must match an eligible local address"
         ip = str(selected.ip)
         origin = f"http://{ip}:{PORT}"
         assert info["lanUrl"] == origin, info

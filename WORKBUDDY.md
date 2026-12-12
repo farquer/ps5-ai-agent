@@ -56,7 +56,15 @@ python3 tests/verify_workbuddy.py
 
 The first suite checks the adapter with controlled sessions and also asks the actual SDK to generate a PKCE redirect. The second uses the bundled SDK in Chromium and intercepts all browser requests with simulated responses, including the model directory and event streams. Neither binds port 3010 or signs into a real account. Live registration, quotas, PS5 hardware and phone certificate selection still require separate verification.
 
-The SDK browser distribution is embedded locally with its MIT license. The [official npm archive](https://registry.npmjs.org/@tencent-ai/workbuddy-cloud-sdk/-/workbuddy-cloud-sdk-0.1.4.tgz) has SHA-256 `40a15b75a553992b02b1ed059ccbb7ad3501bb09c061f35328dd6baf3ff5688d`.
+The browser build includes Tencent’s MIT license and third-party notices. We remove the unused WeChat Mini Program adapter, its public application ID and its login routes. Browser OAuth with PKCE and the registered callback are unchanged. The [official npm archive](https://registry.npmjs.org/@tencent-ai/workbuddy-cloud-sdk/-/workbuddy-cloud-sdk-0.1.4.tgz) has SHA-256 `40a15b75a553992b02b1ed059ccbb7ad3501bb09c061f35328dd6baf3ff5688d`.
+
+To reproduce the bundled file, download that archive and run the following commands from the repository root. The script validates the archive before extracting the browser code. The ELF checks verify the final bundle digest and reject any embedded Mini Program adapter or WeChat AppID.
+
+```sh
+python3 scripts/vendor-workbuddy.py workbuddy-cloud-sdk-0.1.4.tgz
+git diff --exit-code -- web/workbuddy-sdk.js
+node tests/workbuddy.test.cjs
+```
 
 ## 简体中文
 
@@ -86,3 +94,6 @@ The SDK browser distribution is embedded locally with its MIT license. The [offi
 未启用时检查回调地址、文件权限、公开配置、浏览器存储和证书信任。云应用地址限 `workbuddy.link` 或 `workbuddy.cn` 的子域，授权中继限 `workbuddy.cn` 的子域。移除文件或换地址前先在各浏览器退出登录，随后刷新页面。删除本地文件不会自动撤销云端会话。
 
 上面的两条测试命令分别检查接口约定和 Chromium 中的真实 SDK。云服务和账号响应均由本地测试数据模拟，无需监听 3010 端口。仍需验证真实云应用登记、账号额度和手机证书选择。
+
+
+本项目保留腾讯 MIT 许可证与第三方声明，移除了浏览器不使用的微信小程序登录模块、公开 AppID 和相应路由。浏览器 OAuth、PKCE 及回调流程保持不变。需要重新生成时，下载上文的官方 npm 压缩包，执行上方三条命令。脚本会先校验压缩包 SHA-256。ELF 校验还会核对最终脚本摘要，并检查产物不包含小程序模块或微信 AppID。

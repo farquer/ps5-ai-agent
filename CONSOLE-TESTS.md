@@ -1,8 +1,8 @@
-# PS5 AI Agent v0.4.2-rc.3 验收记录
+# PS5 AI Agent v0.4.2-rc.4 验收记录
 
 **结论为可以进入 13.60 实机复测，尚未达到实机验收通过。** 用户在 PS5 上测试过的版本只有 v0.4.1，反馈为用 Payload Manager 加载后没有明显反应、无图标、访问 3010 得到 404。云端没有这台主机、真实手机或付费模型账号。
 
-本次交付的 `ps5-ai-agent.elf` 为 1,100,856 字节，SHA-256 为 `c60c75848d7e9cb2cf6b0a3a4b53719bab48b7af7545b066c925899f07af0552`。不要和 v0.4.1 的 952,120 字节附件或桌面 Linux ELF 混用。
+云端 Clang 20 构建的 `ps5-ai-agent.elf` 为 1,084,472 字节，SHA-256 为 `a56b7809fbbd7673b7f6473454583a4ee96835873344294f76fef9355d14a829`。GitHub Actions 使用 Clang 18，发布附件以对应的 SHA-256 校验文件为准。不要和 v0.4.1 的 952,120 字节附件或桌面 Linux ELF 混用。
 
 ## 实机验收顺序
 
@@ -10,10 +10,10 @@
 
 | 测试内容 | 测试步骤 | 通过条件 | 实机结果 |
 |---|---|---|---|
-| 1. 加载与版本 | 核对 SHA-256，使用现有 Payload Manager 加载本包的 ELF 一次 | 看到 `PS5 AI Agent v0.4.2-rc.3`、`Starting` 和 `Open http://127.0.0.1:3010`。也可通过日志确认程序是否已进入启动流程 | 待测 |
+| 1. 加载与版本 | 核对 SHA-256，使用现有 Payload Manager 加载本包的 ELF 一次 | 看到 `PS5 AI Agent v0.4.2-rc.4`、`Starting` 和 `Open http://127.0.0.1:3010`。也可通过日志确认程序是否已进入启动流程 | 待测 |
 | 2. 启动日志 | File Manager 打开 `/data/homebrew/ps5-ai-agent/startup.log` | 出现本次版本、`Local HTTP listening`、`Checking Media shortcut AIAG03010` 和注册结果。取得内网 IPv4 后应提示 `LAN: http://<主机IPv4>:3010` | 待测 |
 | 3. 媒体页入口 | 在「媒体」找「PS5 AI 助手」或「PS5 AI Agent」，用手柄打开 | 首页显示 PS5 和候选版本，能切换页面。手柄焦点、文字输入、滚动和返回正常 | 待测 |
-| 4. 入口确认 | 在主机「设置 → 连接与启动状态」点状态 JSON。也可在本机浏览器访问 `http://127.0.0.1:3010/api/status` | `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2-rc.3`、`local=ready`、`shortcut=registered` 或之前已登记的 `shortcut=cached`。内网就绪时 `lanMode=direct`、`lan=ready`，`lanUrl` 为本机的内网 HTTP 地址 | 待测 |
+| 4. 入口确认 | 在主机「设置 → 连接与启动状态」点状态 JSON。也可在本机浏览器访问 `http://127.0.0.1:3010/api/status` | `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2-rc.4`、`local=ready`、`shortcut=registered` 或之前已登记的 `shortcut=cached`。内网就绪时 `lanMode=direct`、`lan=ready`，`lanUrl` 为本机的内网 HTTP 地址 | 待测 |
 | 5. 纯本地改文件 | 读取主机状态和目录，点击「创建测试文件并打开」。已存在时选择 `workspace/agent-sample.ini`。将 `title=Start` 改为 `title=Test`，先拒绝再重新预览并批准 | 拒绝后磁盘不变，批准后重新打开文件可见 `Test`。无需模型、电脑或证书 | 待测 |
 | 6. 手机直连 | 在同一子网用手机的无痕窗口打开 `http://<主机IPv4>:3010/` 和 `http://<主机IPv4>:3010/api/status`，再换一台设备访问 | 直接加载首页和状态，免配对、密码和证书。版本与 PS5 本机相同，设置页显示直连地址 | 待测 |
 | 7. 模型与保存 | 在主机页面配置一个可用的供应商 API Key，保存模型，刷新或切换到直连手机。重新启动服务后再打开 | 显示已配置和相同模型，Key 输入框不回显。模型列表或有效模型请求成功。实际调用可能计费 | 待测 |
@@ -41,15 +41,15 @@
 | 测试内容 | 测试步骤 | 测试结果 |
 |---|---|---|
 | 旧版启动对照 | v0.4.1 标签编译桌面 C 服务，模拟 CA 加载失败和端口占用 | 旧版在 TLS 初始化失败时退出，回环端口占用时等待后才检查图标。旧版实机 404 的来源仍未确认 |
-| 原生 ELF | SDK v0.50、Zig 0.15.2 提供的 Clang 20.1.2。常规构建及空目录仅复用已校验的依赖下载缓存独立构建，再比较字节 | 46/46 静态检查通过，两次产物完全一致。校验内嵌资源、平台依赖、可选传感器无强导入、SDK 文件及版本。未在 Linux 执行 PS5 ELF |
+| 原生 ELF | SDK v0.50、Zig 0.15.2 提供的 Clang 20.1.2。常规构建及空目录仅复用已校验的依赖下载缓存独立构建，再比较字节 | 47/47 静态检查通过，两次产物完全一致。校验内嵌资源、平台依赖、可选传感器无强导入、SDK 文件及版本。未在 Linux 执行 PS5 ELF |
 | 原生 C 接口 | Linux 上启动同源 C 后端，使用临时数据和模拟 USB 目录、本地 HTTPS 供应商服务。测试授权、并发、备份、恢复、只读日志、格式与持久化 | 215/215 通过。覆盖原有 9 种模型 API、Codex Responses、损坏备份、文件变化、主动撤销和进程重启 |
 | 启动和硬件退化 | 注册桩、坏文件、日志路径、3010 冲突、错误 CA，使用真实及模拟接口列表和数据卷 | 4/4 启动组及 3/3 读数组通过。可用性信息与硬件专用读数仍需在 PS5 核实 |
 | 局域网 HTTP 直连 | 使用主机实际内网 IP，分别测试同一子网、从第二个接口的另一子网发起的请求、主机名、请求来源、端口占用和释放。另用合成网卡数据覆盖 6 种掩码 | 9/9 组通过。同一子网访问首页、静态资源和状态成功，跨子网不可用。端口释放后原进程恢复服务 |
-| 断网和换网补充模拟 | 单独链接桌面 C 版，测试桩只改变进程可见网卡的 UP 状态。按离线、接口一、接口二、离线、接口一顺序切换。每 200 毫秒请求本机状态，检查真实地址上的 HTTP 监听 | 五个状态均符合预期。四次切换分别约 5.07、5.07、4.86、5.05 秒，本机持续响应，原地址停止监听。未实测 PS5 DHCP。此项独立于 72 组自动化检查 |
 | 手机免登录流程 | 用 3 个全新 390×844 Chromium 浏览器会话访问实际 HTTP 地址，配置测试模型，另一个浏览器调用模型并批准修改，重启进程再恢复上一版 | 3/3 组通过。全程无需密码、证书或预先保存的 Cookie。已保存的 Key 不回显，WorkBuddy 登录在 HTTP 上不可用 |
 | 可选 HTTPS | 生成证书并在同一台 Linux 的回环和非回环地址分别用 HTTP 与双向 TLS。对比错证、无证、错误权限、来源隔离和大文件 | 10/10 组通过。验证传输后私钥变为 0777 会导致 LAN 失败，本机仍能使用 |
 | 浏览器和首次启动 | 使用 1920×1080 键盘导航和 390×844 手机尺寸 Chromium，含阻止本地存储、旧 API 退化、禁用 JS。Playwright 提供带密码的 P12，校验服务端根证书和 IP | 3/3 首次启动和 17/17 主页面组通过。创建、拒绝、批准、彻底重启服务与恢复均核对磁盘。手机与另一回环页面竞争时旧请求被拒绝 |
-| WorkBuddy 模块 | 使用内嵌腾讯官方 SDK，模拟登出、过期、取消、身份不一致、错误回调、错误分片等。对接受控的认证和模型响应 | Node 11/11、Chromium 7/7 组通过。SDK 和页面真实运行，未登录腾讯真实账号 |
+| 浏览器 SDK 及产物 | 使用已校验的官方 npm 包重新生成浏览器版本，比较文件，测试错误的压缩包并检查网页、Linux ELF 及 PS5 ELF | 重复生成的文件一致，错误输入被拒绝。均不包含微信小程序登录模块和 AppID。OAuth、PKCE 及回调流程单独测试 |
+| WorkBuddy 模块 | 使用内嵌的腾讯 SDK 浏览器版本，模拟登出、过期、取消、身份不一致、错误回调、错误分片等。对接受控的认证和模型响应 | Node 11/11、Chromium 7/7 组通过。SDK 和页面真实运行，未登录腾讯真实账号 |
 | 配对手机完整流程 | 通过真实 TLS 访问 C 服务和 `workbuddy.json`，仅拦截第三方网页和云端响应。模拟 UI 脚本延迟，验证同标签跳转、模型列表、截断流、批准、恢复、退出、手动文本传递及风扇显示配置 | 5/5 组通过。回调先于界面脚本时重复请求身份的问题已复现、修复并纳入回归 |
 | C 运行时检测 | AddressSanitizer 和 UndefinedBehaviorSanitizer 重新编译桌面应用，关闭泄漏检测后执行接口用例 | 同一批 215/215 通过，未见检测器告警。没有重复计入用例数 |
 | Go 桌面版 | 运行 Go 单元测试并重建 Linux ELF，使用隔离配置与浏览器测试，模拟 GitHub 及模型响应 | 单测通过，[Linux ELF 78/78](TEST-RESULTS.md)。独立于 C 服务 |
@@ -99,27 +99,28 @@
 | 23 | `embeds "titleId": "AIAG03010"` | 通过 |
 | 24 | `embeds /user/app/AIAG03010` | 通过 |
 | 25 | `pinned WorkBuddy Cloud 0.1.4 browser SDK with notices` | 通过 |
-| 26 | `includes candidate version` | 通过 |
-| 27 | `optional hardware readings do not require hard imports` | 通过 |
-| 28 | `desktop mount simulation disabled` | 通过 |
-| 29 | `embeds current launcher/param.json` | 通过 |
-| 30 | `embeds current launcher/icon0.png` | 通过 |
-| 31 | `embeds current web/index.html` | 通过 |
-| 32 | `embeds current web/style.css` | 通过 |
-| 33 | `embeds current web/app.js` | 通过 |
-| 34 | `embeds current web/workbuddy-sdk.js` | 通过 |
-| 35 | `embeds current web/workbuddy.js` | 通过 |
-| 36 | `launcher targets local homepage` | 通过 |
-| 37 | `launcher category and ID` | 通过 |
-| 38 | `512x512 launcher PNG` | 通过 |
-| 39 | `complete launcher PNG` | 通过 |
-| 40 | `no host-only proxy support` | 通过 |
-| 41 | `links libkernel_web` | 通过 |
-| 42 | `links libSceLibcInternal` | 通过 |
-| 43 | `links libSceNet` | 通过 |
-| 44 | `links libSceAppInstUtil` | 通过 |
-| 45 | `size 1100856 bytes` | 通过 |
-| 46 | `sha256 c60c75848d7e9cb2cf6b0a3a4b53719bab48b7af7545b066c925899f07af0552` | 通过 |
+| 26 | `no WeChat Mini Program adapter or AppID in payload` | 通过 |
+| 27 | `includes candidate version` | 通过 |
+| 28 | `optional hardware readings do not require hard imports` | 通过 |
+| 29 | `desktop mount simulation disabled` | 通过 |
+| 30 | `embeds current launcher/param.json` | 通过 |
+| 31 | `embeds current launcher/icon0.png` | 通过 |
+| 32 | `embeds current web/index.html` | 通过 |
+| 33 | `embeds current web/style.css` | 通过 |
+| 34 | `embeds current web/app.js` | 通过 |
+| 35 | `embeds current web/workbuddy-sdk.js` | 通过 |
+| 36 | `embeds current web/workbuddy.js` | 通过 |
+| 37 | `launcher targets local homepage` | 通过 |
+| 38 | `launcher category and ID` | 通过 |
+| 39 | `512x512 launcher PNG` | 通过 |
+| 40 | `complete launcher PNG` | 通过 |
+| 41 | `no host-only proxy support` | 通过 |
+| 42 | `links libkernel_web` | 通过 |
+| 43 | `links libSceLibcInternal` | 通过 |
+| 44 | `links libSceNet` | 通过 |
+| 45 | `links libSceAppInstUtil` | 通过 |
+| 46 | `size 1084472 bytes` | 通过 |
+| 47 | `sha256 a56b7809fbbd7673b7f6473454583a4ee96835873344294f76fef9355d14a829` | 通过 |
 
 ### 启动与媒体图标
 

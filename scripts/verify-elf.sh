@@ -9,7 +9,7 @@ pass() { echo "PASS $*"; }
 
 [[ -s "${elf}" ]] || fail "missing ${elf}"
 python3 - "${elf}" "$(dirname "$0")/.." <<'PY' || exit 1
-import hashlib, json, struct, sys, zlib
+import hashlib, json, re, struct, sys, zlib
 from pathlib import Path
 data = open(sys.argv[1], "rb").read()
 def check(name, ok):
@@ -36,7 +36,9 @@ for marker in [b"PS5 AI Agent", b"api.anthropic.com", b"open.bigmodel.cn", b"BEG
 root = Path(sys.argv[2])
 check("pinned WorkBuddy Cloud 0.1.4 browser SDK with notices",
       hashlib.sha256((root / "web/workbuddy-sdk.js").read_bytes()).hexdigest() ==
-      "0bdbd9628ae4f9546dd9132808fc24dce4ded41500b0c2e4daac9c52f7e6f746")
+      "c71e9cc225141f42b130e9c5b49a4d50a9eea8bacb9f01af6d5ba6f960a15f10")
+check("no WeChat Mini Program adapter or AppID in payload",
+      not re.search(rb"workbuddyminiprogram|wx[0-9a-f]{16}", data, re.I))
 check("includes candidate version", (root / "VERSION").read_bytes().strip() in data)
 shoff, = struct.unpack_from("<Q", data, 40)
 step, count = struct.unpack_from("<HH", data, 58)

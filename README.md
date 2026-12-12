@@ -6,12 +6,12 @@
 
 PS5 AI Agent is a bilingual file and status assistant built for PS5. The native C service, UI, skills and shortcut assets are bundled in one ELF. No companion service is needed. Model requests use the chosen provider's API over the internet. Saved API keys stay on the console and are never returned to the browser.
 
-**Hardware test candidate `v0.4.2-rc.3` for 13.60.** A user reported a missing shortcut and HTTP 404 on v0.4.1. The [test report](CONSOLE-TESTS.md) separates cross-compilation and desktop tests from pending hardware checks. Use the candidate ELF bundled with these instructions or build this source. The latest public release may still be v0.4.1.
+**Hardware test candidate `v0.4.2-rc.4` for 13.60.** A user reported a missing shortcut and HTTP 404 on v0.4.1. The [test report](CONSOLE-TESTS.md) separates cross-compilation and desktop tests from pending hardware checks. Use the candidate ELF bundled with these instructions or build this source. The latest public release may still be v0.4.1.
 
 ## Run on the PS5
 
 1. Check `ps5-ai-agent.elf` against `ps5-ai-agent.elf.sha256`. In the directory containing both files, run `sha256sum -c ps5-ai-agent.elf.sha256` or `shasum -a 256 -c ps5-ai-agent.elf.sha256`. Use the PS5 file, never the Linux build.
-2. Load this file once with your existing payload manager. Look for `PS5 AI Agent v0.4.2-rc.3` and `Starting`, followed by `Open http://127.0.0.1:3010` once local HTTP is ready. No account or model key is needed to open the app.
+2. Load this file once with your existing payload manager. Look for `PS5 AI Agent v0.4.2-rc.4` and `Starting`, followed by `Open http://127.0.0.1:3010` once local HTTP is ready. No account or model key is needed to open the app.
 3. Open **Media → PS5 AI Agent** on the console. The shortcut opens `http://127.0.0.1:3010/` while the payload runs. Load it again after rebooting. Under **Settings → Connection and startup**, check the platform, version and listener status.
 
 ### Open from a phone, tablet or computer
@@ -36,7 +36,7 @@ On the console, choose **Assistant → Read status and inventory → Create and 
 
 Check `/data/homebrew/ps5-ai-agent/startup.log` **before restarting**. Each launch replaces it if the data directory is writable. The log records the version, HTTP bind result, LAN address and Media registration. If missing, check the loader result, checksum and data directory access. A busy loopback port is retried every five seconds. Provider TLS is initialized when a model request needs it. The LAN listener retries independently of the local UI.
 
-- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.4.2-rc.3`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
+- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.4.2-rc.4`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
 - The root should return HTTP 200. Even unknown routes carry `X-PS5-AI-Agent` in this build. A 404 alone cannot identify which server or path answered the v0.4.1 request.
 - `local=retrying` indicates a failed bind. `shortcut=failed` requires the registration error from the log. `launcher.registered` records previous registration success only. If the log says `Media shortcut previously registered` but the tile is absent, remove only that receipt from the project data directory, then restart to request registration again.
 - Only for optional WorkBuddy HTTPS, `key_permissions` means check the private file and mode. `certificate_ip_mismatch` means the address differs from the certificate. For `key_mismatch` or `client_ca_invalid` recheck the complete matching set. For `certificate_time` check the console clock and certificate dates. For `bind` check the assigned IP and port availability.
@@ -89,7 +89,7 @@ The build runs these steps.
 
 The PS5 output is `dist/ps5-ai-agent.elf`. The cloud candidate used SDK v0.50 and Clang 20.1.2 via Zig. Toolchain changes can change the checksum.
 
-Releases are produced by `.github/workflows/release.yml`: pushing a `v*` tag installs clang/lld 18 on Ubuntu 24.04, downloads SDK v0.50 (SHA-256 checked), runs `make` and `make test-host`, and attaches `ps5-ai-agent.elf` and its `.sha256` file to the GitHub release.
+Releases are produced by `.github/workflows/release.yml`: pushing a `v*` tag installs clang/lld 18 on Ubuntu 24.04, downloads SDK v0.50 (SHA-256 checked), runs `make` and `make test-host`, and attaches `ps5-ai-agent.elf` and its `.sha256` file to the GitHub release. Tags ending in `-rc.N` are prereleases. Always use the checksum attached to the same build.
 
 <details>
 <summary>Optional Linux reproduction with Zig 0.15.2, as used for this candidate</summary>
@@ -193,7 +193,7 @@ Interface references: [ps5-exporter telemetry](https://github.com/Marice/ps5-exp
 
 Endpoints are fixed in `src/api.c`. Mbed TLS verifies servers against the embedded Mozilla CA bundle. Use a provider API key and a model ID available to that key. For a saved profile you can leave the key blank and save a new model. OpenAI Codex requests use `/v1/responses` with `store: false`. A ChatGPT or Codex session is not imported. Doubao uses the Ark API. The nine adapters were tested against local HTTPS fixtures. Live account access, quotas and model availability remain unverified.
 
-**WorkBuddy Cloud.** The ELF embeds Tencent’s official browser SDK 0.1.4. See [WorkBuddy setup](WORKBUDDY.md) for the four public fields of `workbuddy.json`, HTTPS registration and sign-in. It requires a configured cloud application that accepts the exact paired HTTPS origin and callback. The provider may decline a private IP. The OAuth session belongs to the paired browser, separate from native API keys. The local HTTP shortcut does not support this login. Personal subscription credits and real account access are unverified.
+**WorkBuddy Cloud.** The ELF embeds a browser-only build of Tencent’s SDK 0.1.4 with the WeChat Mini Program adapter removed. See [WorkBuddy setup](WORKBUDDY.md) for the four public fields of `workbuddy.json`, HTTPS registration and sign-in. It requires a configured cloud application that accepts the exact paired HTTPS origin and callback. The provider may decline a private IP. The OAuth session belongs to the paired browser, separate from native API keys. The local HTTP shortcut does not support this login. Personal subscription credits and real account access are unverified.
 
 **Cursor and Doubao Work.** Choose the manual option to prepare text for copying into a signed-in application, then paste its full answer into the draft and review. No automatic call, account connection or session import occurs. The [Cursor SDK bridge](https://github.com/cursor/sdk-bridge/releases/tag/v1.5.7) has no verified PS5 binary. A supported personal Doubao Work authorization contract has not been confirmed.
 
@@ -235,12 +235,12 @@ Project code is licensed under MIT. The bundled WorkBuddy browser SDK includes T
 
 PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进一个 PS5 原生 ELF。主机独立运行，无需电脑常驻。生成草稿时通过互联网请求所选模型服务。保存的 Key 留在主机上，浏览器只能读到配置状态和模型名。
 
-**本次供 13.60 复测的版本为 `v0.4.2-rc.3`。** 目前实机反馈来自 v0.4.1，加载后未见图标、访问返回 404。请使用配套 ELF 或从当前源码构建。GitHub 最新稳定版可能仍是 v0.4.1。[逐项测试与实机验收表](CONSOLE-TESTS.md)区分了已验证内容和待实机验证项。
+**本次供 13.60 复测的版本为 `v0.4.2-rc.4`。** 目前实机反馈来自 v0.4.1，加载后未见图标、访问返回 404。请使用配套 ELF 或从当前源码构建。GitHub 最新稳定版可能仍是 v0.4.1。[逐项测试与实机验收表](CONSOLE-TESTS.md)区分了已验证内容和待实机验证项。
 
 ### 在 PS5 上运行
 
 1. 在 `ps5-ai-agent.elf` 及同名 `.sha256` 所在目录执行 `sha256sum -c ps5-ai-agent.elf.sha256`。macOS 可用 `shasum -a 256 -c ps5-ai-agent.elf.sha256`。选择 PS5 版，文件名不含 `linux`。
-2. 在现有 Payload Manager 中加载这份 ELF 一次。预期先看到 `PS5 AI Agent v0.4.2-rc.3` 和 `Starting`，本机监听正常后显示 `Open http://127.0.0.1:3010`。打开网页不需要账号或模型 Key。
+2. 在现有 Payload Manager 中加载这份 ELF 一次。预期先看到 `PS5 AI Agent v0.4.2-rc.4` 和 `Starting`，本机监听正常后显示 `Open http://127.0.0.1:3010`。打开网页不需要账号或模型 Key。
 3. 在 PS5 主屏「媒体」打开「PS5 AI 助手」或「PS5 AI Agent」。快捷方式指向 `http://127.0.0.1:3010/`，仅在服务运行时有效。重启主机后需先重新加载 ELF。进入「设置 → 连接与启动状态」，核对平台、版本和各入口状态。
 
 ### 手机、平板和电脑直连
@@ -265,7 +265,7 @@ PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进�
 
 重新加载前先保留 `/data/homebrew/ps5-ai-agent/startup.log`。数据目录可写时，每次启动都会替换日志，记录版本、HTTP 监听、局域网地址和媒体入口注册结果。无日志时核对加载器结果、校验和及数据目录权限。本机端口绑定失败每 5 秒重试。模型 TLS 按需初始化。局域网监听和本机页面独立重试。
 
-- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2-rc.3`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
+- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2-rc.4`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
 - 首页应返回 HTTP 200。这个版本即使遇到未知路径也会附带 `X-PS5-AI-Agent` 响应头。仅凭 v0.4.1 的 404 无法判断当时响应的是哪个服务和路径。
 - `local=retrying` 表示本机监听失败。`shortcut=failed` 时查看日志里的注册错误码。`launcher.registered` 仅记录此前注册成功。若日志显示 `Media shortcut previously registered` 而媒体页无图标，可只移除数据目录下这个标记文件，再启动服务请求重新注册。
 - 仅限可选的 WorkBuddy HTTPS 模式。`key_permissions` 时检查私钥文件及权限。`certificate_ip_mismatch` 时核对证书和 IP。`key_mismatch`、`client_ca_invalid` 时核对五个配对文件是否齐全并来自同一批。`certificate_time` 时检查主机时间与证书有效期。`bind` 时检查主机网卡地址和端口占用。
@@ -313,7 +313,7 @@ export LLVM_CONFIG="$(brew --prefix llvm@18)/bin/llvm-config"
 
 产物为 `dist/ps5-ai-agent.elf`。云端候选包使用 SDK v0.50 和 Zig 提供的 Clang 20.1.2。不同工具链的哈希可能不同。如需用与本包一致的 Linux 工具链复现，可在干净的源码目录按英文折叠说明使用 `ziglang==0.15.2`。
 
-发行版由 `.github/workflows/release.yml` 生成：推送 `v*` tag 后，在 Ubuntu 24.04 上安装 clang/lld 18，下载 SDK v0.50 并校验 SHA-256，执行 `make` 与 `make test-host`，再把 `ps5-ai-agent.elf` 及其 `.sha256` 上传到 GitHub Release。
+以 `-rc.N` 结尾的标签发布为预发行版。下载后使用同一版本附件中的校验文件。发行版由 `.github/workflows/release.yml` 生成：推送 `v*` tag 后，在 Ubuntu 24.04 上安装 clang/lld 18，下载 SDK v0.50 并校验 SHA-256，执行 `make` 与 `make test-host`，再把 `ps5-ai-agent.elf` 及其 `.sha256` 上传到 GitHub Release。
 
 ### 产物校验
 
@@ -364,7 +364,7 @@ export LLVM_CONFIG="$(brew --prefix llvm@18)/bin/llvm-config"
 
 使用供应商的 API Key 和该 Key 可用的模型 ID。已经保存 Key 后可以留空密钥栏，只修改并保存模型。原生版在 OpenAI 模型 ID 包含 `codex` 时使用 `/v1/responses` 并设置 `store: false`，其余 OpenAI 模型使用 Chat Completions。无法直接复用 ChatGPT 或 Codex 登录态。豆包模型使用火山方舟 API。
 
-**WorkBuddy 云应用。** ELF 已内嵌腾讯官方浏览器 SDK 0.1.4。按[中文配置步骤](WORKBUDDY.md#简体中文)提供 `workbuddy.json` 的四个公开字段，使用已配对的 HTTPS 浏览器登录。需要有模型权限的云应用，并且腾讯允许登记该内网 IP 和 3010 端口的确切来源和回调地址。会话由当前浏览器的 SDK 管理，和 PS5 上的供应商 Key 分开。本机 HTTP 快捷方式不支持此登录。个人会员积分能否沿用尚未验证。
+**WorkBuddy 云应用。** ELF 内嵌基于腾讯 SDK 0.1.4 的浏览器版本，已移除微信小程序模块和公开 AppID。按[中文配置步骤](WORKBUDDY.md#简体中文)提供 `workbuddy.json` 的四个公开字段，使用已配对的 HTTPS 浏览器登录。需要有模型权限的云应用，并且腾讯允许登记该内网 IP 和 3010 端口的确切来源和回调地址。会话由当前浏览器的 SDK 管理，和 PS5 上的供应商 Key 分开。本机 HTTP 快捷方式不支持此登录。个人会员积分能否沿用尚未验证。
 
 **Cursor 和豆包工作。** 选择带「手动传递文本」的选项，在「主机助手」生成并核对可复制的内容，手动粘贴到已登录的应用。修改文件时粘回完整回复并审核。此流程没有自动调用、账号直登或读取现有会话。[Cursor SDK 桥接程序](https://github.com/cursor/sdk-bridge/releases/tag/v1.5.7) 暂无已确认的 PS5 版本，未核实豆包工作个人账号可用的第三方授权接口。
 
