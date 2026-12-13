@@ -17,6 +17,10 @@ DRIVER = r'''
 #undef LAUNCHER_DIR
 #define LAUNCHER_DIR "apps/" LAUNCHER_TITLE_ID
 static void *lookup(void *, const char *);
+static void *load(const char *, int);
+static int unload(void *);
+#define dlopen load
+#define dlclose unload
 #define dlsym lookup
 #include "platform.c"
 
@@ -42,8 +46,33 @@ intptr_t kernel_dynlib_resolve(pid_t pid, uint32_t handle, const char *nid) {
   assert(pid == -1 && handle == 5 && !strcmp(nid,"Wudg3Xe3heE"));
   return source == 1 ? (intptr_t)title : 0;
 }
+static int app, ipmi, missing, depth;
+int sceAppInstUtilInitialize(void);
+int sceAppInstUtilTerminate(void);
+int sceAppInstUtilAppInstallAll(void *);
+static void *load(const char *name, int flags) {
+  assert(flags == (RTLD_NOW | RTLD_LOCAL));
+  if(!strcmp(name,"libSceIpmi.sprx")) {
+    assert(!depth);
+    depth = 1;
+    return &ipmi;
+  }
+  assert(!strcmp(name,"libSceAppInstUtil.sprx") && depth == 1);
+  if(missing == 1) return NULL;
+  depth = 2;
+  return &app;
+}
+static int unload(void *module) {
+  assert(!active && (depth == 2 ? module == &app : depth == 1 && module == &ipmi));
+  depth--;
+  return 0;
+}
 static void *lookup(void *module, const char *name) {
-  assert(module == RTLD_DEFAULT && !strcmp(name,"Wudg3Xe3heE"));
+  assert(module == &app);
+  if(!strcmp(name,"sceAppInstUtilInitialize")) return sceAppInstUtilInitialize;
+  if(!strcmp(name,"sceAppInstUtilTerminate")) return missing == 2 ? NULL : sceAppInstUtilTerminate;
+  if(!strcmp(name,"sceAppInstUtilAppInstallAll")) return sceAppInstUtilAppInstallAll;
+  assert(!strcmp(name,"Wudg3Xe3heE"));
   lookups++;
   return source == 2 ? title : NULL;
 }
@@ -67,6 +96,14 @@ int sceAppInstUtilAppInstallAll(void *params) {
 int main(void) {
   assert(startup_log_open() == 0);
   source = 1;
+  for(missing = 1; missing <= 2; ++missing) {
+    assert(platform_install_launcher() == LAUNCHER_FAILED && launcher_error() == ENOSYS);
+    assert(platform_retry_launcher() == LAUNCHER_UNSUPPORTED);
+    assert(!depth && !initialized && !scans && !active);
+    assert(access(LAUNCHER_DIR "/sce_sys/param.json", F_OK));
+  }
+  puts("PASS missing Media module or termination symbol leaves the installer idle and permits recovery");
+  missing = requests = 0;
   assert(platform_install_launcher() == LAUNCHER_REGISTERED);
   assert(initialized == 1 && released == 1 && single == 1 && !scans && !lookups);
   assert(platform_install_launcher() == LAUNCHER_CACHED);

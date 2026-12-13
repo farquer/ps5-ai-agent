@@ -1,0 +1,257 @@
+'use strict';
+window.installQuickChat = function({tr,native,add,field,select,status,bar,message,response,
+    agentEnabled,ready,busy,blocked,policy,armScreen,discard}) {
+  const panel = add($('settings'),'article','quickSettings');
+  add(panel,'h2','','快捷对话','Quick chat');
+  add(panel,'p','','助手页面按 Ctrl + Shift + 空格打开，Esc 或 ○ 关闭。游戏中能否响应手柄并打开系统浏览器，取决于主机。','In the assistant, press Ctrl + Shift + Space to open and Esc or ○ to close. Controller access and browser launch during games depend on the console.');
+  const controls = add(panel,'div','quickControls');
+  const enabled = field(controls,'input','quickEnabled','启用手柄快捷键','Enable controller shortcut');
+  const chord = select(controls,'quickChord','同时长按 0.7 秒','Hold together for 0.7 s',
+    [['triangle','L1 + R1 + △','L1 + R1 + △'],['square','L1 + R1 + □','L1 + R1 + □'],['r3','L1 + R1 + R3','L1 + R1 + R3']]);
+  const position = select(controls,'quickPosition','聊天窗口位置','Window position',
+    [['right','靠右','Right'],['center','居中','Center'],['left','靠左','Left']]);
+  const opacity = select(controls,'quickOpacity','不透明度','Opacity',
+    ['100','90','80'].map(n=>[n,n+'%',n+'%']));
+  const attach = field(controls,'input','quickAttach','唤起时等待新截图，使用当前已保存的视觉模型','Wait for a new screenshot and use the current saved vision model');
+  add(controls,'p','','手柄触发后，按提示在 12 秒内长按 Create。核对预览，点击「发送截图」才会上传。','When prompted by the controller shortcut, hold Create within 12 s. Review the preview and click Send image to upload.');
+  const saveButton = add(controls,'button','quickSave','保存快捷设置','Save shortcut');
+  saveButton.className='primary';
+  const test = add(panel,'button','quickTest','打开快捷对话','Open quick chat');
+  const info = status(panel,'quickStatus');
+  const box = $('memory'), close = add(bar,'button','quickClose','关闭','Close');
+  const shade = add(document.body,'div','quickShade');
+  close.hidden = shade.hidden = true;
+  const local = () => native() && policy() && policy().local;
+  const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+  let settings, mode='', dirty=false, saving=false, reading=false, opening=false, polling=false;
+  let originFocus, scroll, instance=0, initialTicket='', lastError='';
+  function display() {
+    panel.hidden = !native();
+    controls.hidden = !local();
+    saveButton.disabled = !settings || saving;
+    test.disabled = !policy() || saving;
+    const labels = {
+      inactive:tr('手柄快捷键已关闭','Controller shortcut off'),
+      starting:tr('正在连接手柄…','Connecting controller…'),
+      watching:tr('正在监听手柄','Listening for controller input'),
+      unavailable:tr('主机手柄不可用，可在助手内使用键盘','Console controller unavailable. Use the keyboard in the assistant.'),
+      paused:tr('已暂停，请检查 AI 权限','Paused. Check AI permissions.'),
+      browser:tr('仅限当前页面','Active page only')
+    };
+    info.textContent = local() ? lastError || [labels[mode],settings && settings.model].filter(Boolean).join(' · ') :
+      tr('手柄设置仅能在 PS5 本机修改。','Configure the controller on the PS5 itself.');
+  }
+  function apply(data) {
+    settings=data.settings;
+    mode=data.status;
+    if (!dirty) {
+      enabled.checked=settings.enabled;
+      attach.checked=settings.attach;
+      chord.value=settings.chord;
+      position.value=settings.position;
+      opacity.value=String(settings.opacity);
+    }
+    display();
+  }
+  controls.onchange=()=>{dirty=true;};
+  saveButton.onclick=async()=>{
+    if (!local() || !settings || saving) return;
+    const use=attach.checked;
+    if (use && (!configured || !savedModel || savedModel!==$('model').value || $('key').value.trim())) {
+      info.textContent=tr('请先在模型页面保存视觉模型。','Save a vision model on the Models page first.');
+      return;
+    }
+    saving=true;
+    lastError='';
+    display();
+    try {
+      const result=await consoleRequest('quick/set',{approved:true,settings:{
+        enabled:enabled.checked,chord:chord.value,position:position.value,opacity:Number(opacity.value),
+        attach:use,provider:use ? $('provider').value : '',model:use ? savedModel : '',revision:settings.revision}});
+      dirty=false;
+      apply(result);
+    } catch(e) {
+      lastError=e.status===422 ? tr('不允许发送图片，请选择支持图片的模型。','Image blocked. Choose a supported vision model.') :
+        tr('设置未保存，请刷新并重试。','Settings not saved. Reload and retry.');
+    } finally { saving=false; display(); }
+  };
+  async function refresh() {
+    display();
+    if (!local() || reading || saving) return;
+    reading=true;
+    try {
+      const data=await consoleRequest('quick/get');
+      if (!saving && (!settings || data.settings.revision>=settings.revision)) {
+        if (dirty && settings && data.settings.revision!==settings.revision) {
+          lastError=tr('设置已改变，请刷新页面。','Settings changed. Reload the page.');
+        } else apply(data);
+      }
+    } catch(e) { lastError=tr('快捷设置不可用','Shortcut settings unavailable'); }
+    finally { reading=false; display(); }
+  }
+
+  function dismiss() {
+    if (!quickOrigin) return;
+    const origin=quickOrigin;
+    quickOrigin='';
+    instance++;
+    discard();
+    close.hidden=shade.hidden=true;
+    box.removeAttribute('role');
+    box.removeAttribute('aria-modal');
+    box.removeAttribute('aria-label');
+    box.style.removeProperty('opacity');
+    document.body.classList.remove('quick-mode');
+    if (page==='memory') {
+      page=origin;
+      render();
+      if (originFocus && originFocus.isConnected) originFocus.focus();
+      window.scrollTo(0,scroll);
+    } else if (origin!==page) $(origin).hidden=true;
+  }
+  function quit() {
+    if (!$('chatApproval').hidden) { $('chatDecline').click(); return; }
+    if (!busy()) dismiss();
+  }
+  close.onclick=quit;
+  shade.onclick=quit;
+  function modal() {
+    originFocus=document.activeElement;
+    scroll=window.scrollY;
+    quickOrigin=page;
+    page='memory';
+    if (!$('memoryPanel').hidden) $('memoryToggle').click();
+    close.hidden=shade.hidden=false;
+    box.setAttribute('role','dialog');
+    box.setAttribute('aria-modal','true');
+    box.setAttribute('aria-label',tr('快捷对话','Quick chat'));
+    box.dataset.position=settings ? settings.position : 'right';
+    box.style.opacity=settings ? settings.opacity/100 : 1;
+    document.body.classList.add('quick-mode');
+    render();
+    close.focus();
+  }
+  async function open(ticket) {
+    if (!native() || !policy() || document.hidden || opening || quickOrigin || blocked() ||
+        generating || writing || pending || !$('approval').hidden || $('app').hidden) return;
+    opening=true;
+    const id=++instance, revision=policy().revision;
+    try {
+      let event;
+      if (ticket) {
+        if (!local() || !settings || !settings.enabled || !agentEnabled()) return;
+        const result=await consoleRequest('quick/claim',{ticket,policyRevision:policy().revision});
+        event=result.event;
+        if (!event || event.revision!==settings.revision || blocked() || document.hidden) return;
+      }
+      modal();
+      for (let n=0; n<100 && !ready() && id===instance; n++) await sleep(50);
+      if (!ready() || id!==instance) return;
+      message.focus();
+      if (!local() || !settings || !settings.attach || !agentEnabled()) return;
+      if (event && event.code!==200) {
+        response.textContent=event.code===408 ? tr('未收到新截图，可点 ＋ 重试。','No new screenshot. Retry with +.') :
+          tr('截图不可用，请使用 4 MiB 以内的 JPEG 或 PNG。','Capture unavailable. Use JPEG or PNG up to 4 MiB.');
+        return;
+      }
+      const {provider,model}=settings;
+      if (!$('key').value && $('provider').value!==provider &&
+          Array.from($('provider').options).some(o=>o.value===provider)) {
+        $('provider').value=provider;
+        await loadModel();
+        render();
+      }
+      if (id!==instance || !agentEnabled() || revision!==policy().revision) return;
+      if (!configured || $('key').value || $('provider').value!==provider || savedModel!==model ||
+          !Array.from($('model').options).some(o=>o.value===model)) {
+        response.textContent=tr('视觉模型已改变，请重新保存快捷设置。','Vision model changed. Save the shortcut again.');
+        return;
+      }
+      $('model').value=model;
+      $('model').dispatchEvent(new Event('change'));
+      armScreen(event);
+    } catch(e) {
+      if (quickOrigin) response.textContent=tr('快捷请求已失效，请重试。','Shortcut expired. Retry.');
+    } finally { opening=false; }
+  }
+  test.onclick=()=>open();
+  document.addEventListener('keydown',e=>{
+    if (e.isComposing || e.defaultPrevented || !native()) return;
+    if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && (e.code==='Space' || e.key===' ')) {
+      e.preventDefault();
+      if (!e.repeat) open();
+    } else if (quickOrigin && e.key==='Escape') {
+      e.preventDefault();
+      quit();
+    } else if (quickOrigin && e.key==='Tab') {
+      const items=Array.from(box.querySelectorAll('button,textarea,input,summary,[tabindex]')).filter(n=>!n.disabled && n.getClientRects().length);
+      const i=items.indexOf(document.activeElement);
+      if (i<0 || i===(e.shiftKey ? 0 : items.length-1)) {
+        e.preventDefault();
+        items[e.shiftKey ? items.length-1 : 0].focus();
+      }
+    }
+  });
+
+  // The URL fragment stays local. The server will release a preview only once.
+  function hash() {
+    const match=/^#quick-([0-9a-f]{32})$/.exec(location.hash);
+    if (!match) return;
+    initialTicket=match[1];
+    try { history.replaceState(null,'',location.pathname+location.search); } catch(e) {}
+  }
+  async function active() {
+    if (!local() || !settings || !settings.enabled || !agentEnabled() || document.hidden ||
+        (!initialTicket && !document.hasFocus()) || polling || opening) return;
+    polling=true;
+    try {
+      const data=await consoleRequest('quick/active');
+      if (data.status && mode!==data.status) { mode=data.status; display(); }
+      const ticket=data.ticket || initialTicket;
+      initialTicket='';
+      if (ticket) await open(ticket);
+    } catch(e) { /* A disabled shortcut or service restart invalidates the handoff. */ }
+    finally { polling=false; }
+  }
+  hash();
+  window.addEventListener('hashchange',()=>{hash();active();});
+  document.addEventListener('agent-status',refresh);
+  document.addEventListener('agent-permissions',()=>{
+    if (quickOrigin) discard();
+  });
+  document.addEventListener('agent-render',()=>{
+    if (quickOrigin && page!=='memory') dismiss();
+    if (local() && !settings) refresh();
+    display();
+  });
+  window.addEventListener('focus',active);
+  setInterval(active,1400);
+  refresh();
+
+  // Foreground fallback for standard browser gamepads. Never compete with the native reader.
+  let released=false, since=0, last=0, circle=false, padId='';
+  function reset() { released=false; since=last=0; circle=false; padId=''; }
+  window.addEventListener('blur',reset);
+  window.addEventListener('gamepaddisconnected',reset);
+  document.addEventListener('visibilitychange',reset);
+  setInterval(()=>{
+    if (!settings || !settings.enabled || !agentEnabled() || !navigator.getGamepads || document.hidden ||
+        !document.hasFocus() || (!quickOrigin && !['browser','unavailable'].includes(mode))) return reset();
+    let pad;
+    try { pad=Array.from(navigator.getGamepads()).find(p=>p && p.connected && p.mapping==='standard'); }
+    catch(e) { return reset(); }
+    if (!pad) return reset();
+    const now=performance.now(), key=pad.index+'-'+pad.id+'-'+settings.revision;
+    if (now-last>350 || key!==padId) reset();
+    padId=key;
+    last=now;
+    const down=i=>pad.buttons[i] && pad.buttons[i].pressed;
+    if (quickOrigin && down(1) && !circle && released) quit();
+    circle=down(1);
+    const buttons=[4,5,{triangle:3,square:2,r3:11}[settings.chord]];
+    if (!buttons.some(down) && !circle) released=true;
+    if (!released || quickOrigin || !buttons.every(down) || pad.buttons.some((b,i)=>b.pressed && !buttons.includes(i))) since=0;
+    else if (!since) since=now;
+    else if (now-since>=700) { released=false; since=0; open(); }
+  },60);
+};

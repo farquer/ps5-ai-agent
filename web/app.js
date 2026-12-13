@@ -8,7 +8,13 @@ const strings = {
     'Choose a file from the console inventory. For browser imports and downloads, open the LAN address in Settings on a phone or computer.'],
   files:['文件管理','Files'], memory:['对话与记忆','Chat & memory'],
   diagnostics:['诊断','Diagnostics'], skills:['技能中心','Skills'],
-  policyDenied:['当前主机策略不允许此操作。','Console policy does not allow this action.'],
+  policyDenied:['主机已禁用模型请求。请在 PS5 的「设置 → 主机文件与模型权限」中开启。','Console policy disables model requests. Enable them in Settings on the PS5.'],
+  policyStorage:['策略不可用，请检查 /data/ps5-ai-agent/policy.json 的权限和格式。','Policy unavailable. Check permissions and format of /data/ps5-ai-agent/policy.json.'],
+  policyOffline:['无法读取主机策略，请检查 3010 连接后重试。','Cannot read console policy. Check port 3010 and retry.'],
+  policyOrigin:['主机拒绝读取策略，请从 PS5 的 IP 和 3010 端口重新打开页面。','Policy request refused. Reopen the page at the PS5 IP on port 3010.'],
+  policyChanged:['主机权限或输入已变化，请核对后重试。','Permissions or inputs changed. Review and retry.'],
+  profileStorage:['密钥配置读写失败，请检查 /data/ps5-ai-agent/providers/ 的权限和剩余空间。','Profile storage unavailable. Check /data/ps5-ai-agent/providers/ permissions and free space.'],
+  catalogUnavailable:['供应商未提供可用的模型列表，请重试或切换供应商。','Provider catalog unavailable. Retry or switch providers.'],
   disabledSkill:['技能未启用，请检查技能中心。','Skill unavailable. Check Skills.'],
   createSample:['创建测试文件并打开','Create and open test file'],
   sampleHelp:['在工作区新建 agent-sample.ini，可直接测试修改、备份和恢复。已有文件不会被覆盖。','Create agent-sample.ini in the workspace to test edits, backups and recovery. Existing files are never overwritten.'],
@@ -47,6 +53,7 @@ const strings = {
   lanDirect:['用同一子网的手机或电脑打开上方 HTTP 地址，无需密码或证书。流量未加密，请仅在可信局域网使用。','Open the HTTP address above from the same subnet. No password or certificate is needed. Traffic is unencrypted. Use only on a trusted LAN.'],
   lanWaiting:['等待内网地址或端口','Waiting for LAN address or port'],
   lanRetry:['请检查主机是否已获取内网 IPv4，以及端口 3010 是否被占用。服务每 5 秒重试。','Check the local IPv4 assignment and port 3010. The service retries every 5 seconds.'],
+  chatLan:['局域网直连已开启，同网段设备可使用已保存的模型。','Direct LAN access is on. Devices on this subnet can use saved models.'],
   directNotice:['局域网直连已开启。同一子网的设备均可使用已保存的模型和读写获授权的文件。','Direct LAN access is on. Any device on the same subnet can use saved models and edit authorized files.'],
   directKey:['此连接使用明文 HTTP。建议在 PS5 本机填写并保存 API Key。','This HTTP connection is unencrypted. Enter and save API keys on the console when possible.'],
   lanReady:['在同一局域网用已配对的手机打开上方 HTTPS 地址。','Open this HTTPS address on the paired phone on the same network.'],
@@ -56,7 +63,7 @@ const strings = {
   lanFail:['请查看项目目录下的 startup.log。','Check startup.log in the project directory.'],
   missingAdapter:['暂未接入','Unavailable'], generating:['正在等待模型回复…','Waiting for model…'], writing:['正在写回并核对文件…','Writing and verifying…'],
   answer:['AI 解读','AI response'],question:['想了解什么？','Question'],askSnapshot:['允许发送快照并咨询 AI','Allow sending snapshot and ask AI'],snapshotText:['将发送的快照','Snapshot to send'],
-  reportSkill:['解读主机快照','Interpret console snapshot'],consoleTitle:['主机状态与文件','Console status and files'],refreshTools:['读取主机状态和目录','Read status and inventory'],
+  reportSkill:['解读主机快照','Interpret console snapshot'],consoleTitle:['主机状态与文件','Console status and files'],refreshTools:['刷新状态和目录','Refresh status and inventory'],
   consoleFiles:['主机文件（工作区按大小排序）','Console files (workspace by size)'],openConsole:['打开所选配置或文本','Open selected file'],
   useReport:['用此快照咨询 AI','Use snapshot with AI'], noFiles:['没有可编辑的文件','No editable files'],
   grantWarning:['授权清单未生效。请把 console-files.txt 权限设为 0644 后刷新。','The grant list is inactive. Set console-files.txt to 0644 and refresh.'],
@@ -70,21 +77,22 @@ const strings = {
   approveWrite:['确认写回主机文件','Approve writing to the console file'],writeOnce:['允许一次并写回','Allow once and write back'],
   written:['写入完成，已回读核对。','Saved and verified by rereading.'],
   skill:['PS5 技能','PS5 skill'],custom:['自定义编辑','Custom edit'],translate:['本地化应用文本','Localize app strings'],inventory:['整理存储清单','Organize storage inventory'],
-  instruction:['编辑要求','Editing instruction'],generate:['允许发送并生成草稿','Allow sending and generate draft'],key:['供应商 API Key','Provider API key'],sync:['从供应商刷新模型','Refresh provider models'],missing:['请先填写模型、密钥及编辑要求。','Enter the model, key and editing instruction first.'],unsupported:['此产品暂无可调用的适配器。','No adapter is available for this product.'],empty:['未返回模型 ID，请手动填写。','No model IDs returned. Enter one manually.'],
+  instruction:['编辑要求','Editing instruction'],generate:['允许发送并生成草稿','Allow sending and generate draft'],key:['供应商 API Key','Provider API key'],sync:['从供应商刷新模型','Refresh provider models'],missing:['请选择模型并检查密钥和输入内容。','Choose a model and check the key and your request.'],unsupported:['此产品暂无可调用的适配器。','No adapter is available for this product.'],empty:['未返回可用模型，请检查密钥权限。','No models returned. Check key permissions.'],
   saveProfile:['保存密钥和模型','Save key and model'],removeProfile:['移除已保存的配置','Remove saved profile'],configured:['服务端已保存密钥','Key saved on server'],noProfile:['尚无已保存的密钥','No saved key'],
   assistant:['主机助手','Assistant'],updates:['更新中心','Updates'],models:['模型管理','Models'],settings:['设置','Settings'],
   device:['正在连接','Connecting'], offline:['服务未连接','Service offline'], connected:['已连接','Connected'],workspace:['文件工作区','File workspace'],
   intro:['选择一个 UTF-8 文本文件，在本机预览编辑并审批导出。点击允许发送时，原文和编辑要求将发往所选供应商。','Choose a UTF-8 text file to edit locally and review before export. Approving generation sends the original text and instruction to your selected provider.'],
   choose:['选择文本文件','Choose text file'],proposal:['修改草稿','Proposed text'],review:['预览修改','Review changes'],
   approval:['确认导出修改后的副本','Approve edited copy'],before:['原文','Original'],after:['修改后','Proposed'],
-  deny:['拒绝','Reject'],allow:['允许一次并下载','Allow once and download'],project:['项目更新','Project updates'],
-  releaseInfo:['查询 farquer/ps5-ai-agent 的公开稳定发行版。','Check public stable releases from farquer/ps5-ai-agent.'],
-  check:['检查更新','Check for updates'],catalog:['模型目录更新','Model catalog updates'],
-  catalogInfo:['在模型管理中刷新供应商目录，选择默认模型。','Open Models to refresh the provider catalog and select a model.'],
-  provider:['供应商或产品','Provider or product'],model:['首选模型 ID','Preferred model ID'],
-  modelInfo:['已有密钥时，留空 Key 并保存即可只更新首选模型。','If a key is saved, leave it blank to update only the preferred model.'],
+  deny:['拒绝','Reject'],allow:['允许一次并下载','Allow once and download'],
+  check:['检查更新','Check for updates'],updateNow:['立即更新','Update now'],
+  provider:['供应商或产品','Provider or product'],model:['模型','Model'],
+  modelInfo:['输入 Key 后自动获取模型。已有密钥可留空。','Models load automatically. Leave the key blank to reuse a saved key.'],
+  chooseModel:['选择模型','Choose a model'],needKey:['请先输入 API Key','Enter an API key first'],
+  catalogDenied:['密钥无效或无模型目录权限。','Invalid key or catalog access denied.'],
+  missingModel:['已保存的模型不在目录中，请重新选择。','The saved model is unavailable. Choose another model.'],
   theme:['外观','Appearance'],language:['语言','Language'],permissions:['文件权限','File permissions'],
-  permInfo:['发送原文给模型、导出副本和写回主机文件分别由你批准。','You approve sending text to the provider, downloading a copy, and writing to a console file.'],
+  permInfo:['编辑器保留单次审批。对话中的主机操作使用上方统一权限。','Editor changes require approval. PS5 actions in chat use the global permission above.'],
   revoke:['清除文件与待审批操作','Clear file and pending approval'],system:['跟随系统','System'],dark:['深色','Dark'],light:['浅色','Light'],
   none:['尚无公开稳定发行版，或仓库未公开。','No public stable release found, or the repository is private.'],
   failed:['查询失败，请稍后重试。','Check failed. Try again later.'],checking:['正在查询…','Checking…'],
@@ -134,7 +142,7 @@ function save(key, value) {
 }
 const color = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : {matches:false};
 let profileRequest = 0, generating = false, writing = false;
-let page = 'assistant', source = '', name = '', pending = null, generation = 0, notice = '', releaseStatus = '', tag = '';
+let quickOrigin = '', page = 'assistant', source = '', name = '', pending = null, generation = 0, notice = '';
 function language() {
   const setting = pref('lang','system');
   return setting === 'system' ? ((navigator.language || 'en').toLowerCase().startsWith('zh') ? 'zh' : 'en') : setting;
@@ -155,7 +163,7 @@ function renderStatus() {
   const direct = runtime && runtime.lanMode === 'direct' && runtime.lan === 'ready';
   $('directNotice').hidden = !direct;
   $('directNotice').textContent = direct ?
-    (page === 'models' && location.origin === runtime.lanUrl ? t('directKey') : t('directNotice')) : '';
+    (page === 'models' && location.origin === runtime.lanUrl ? t('directKey') : t(page === 'memory' ? 'chatLan' : 'directNotice')) : '';
   $('connectionPanel').hidden = !runtime || !runtime.lan;
   if ($('connectionPanel').hidden) return;
   $('localState').textContent = runtime.local === 'ready' ? 'http://127.0.0.1:3010/' : t(runtime.local === 'retrying' ? 'retrying' : 'device');
@@ -216,7 +224,7 @@ function renderEditorState() {
   $('instruction').readOnly = busy;
   $('allow').disabled = busy || locked;
   $('provider').disabled = busy || wbBusy;
-  $('model').disabled = $('catalogList').disabled = busy || unavailable();
+  $('model').disabled = busy || catalogBusy || !catalog.length || unavailable();
   for (const id of ['consoleFiles','file','useReport','revoke']) $(id).disabled = writing;
   $('refreshTools').disabled = writing || toolMessage === 'loadingTools';
   $('createSample').disabled = (window.AgentPolicy && !window.AgentPolicy.canWrite('workspace','agent-sample.ini')) || writing || generating || !$('editor').hidden;
@@ -231,6 +239,9 @@ function renderEditorState() {
 }
 function renderProvider() {
   const transfer = manual(), buddy = isBuddy();
+  const placeholder = $('model').options[0];
+  if (placeholder) placeholder.textContent = t(catalogBusy ? 'checking' :
+    !catalog.length && !buddy && !configured && !$('key').value.trim() ? 'needKey' : 'chooseModel');
   for (const op of $('provider').options) {
     if (op.value === 'WorkBuddy') {
       op.disabled = !buddyAvailable();
@@ -248,7 +259,7 @@ function renderProvider() {
   if (buddy) {
     $('saveProfile').disabled = !buddyAvailable() || wbBusy || wbSignedIn;
     $('removeProfile').disabled = !wbSignedIn || wbBusy || generating;
-    $('sync').disabled = !wbSignedIn || wbBusy || generating;
+    $('sync').disabled = !wbSignedIn || wbBusy || generating || catalogBusy;
   }
 }
 function render() {
@@ -258,9 +269,9 @@ function render() {
   document.querySelectorAll('[data-t]').forEach(el => el.textContent = t(el.dataset.t));
   document.querySelectorAll('nav button').forEach((el,i) => {
     el.textContent = t(pages[i]);
-    el.setAttribute('aria-current',pages[i] === page ? 'page' : 'false');
+    el.setAttribute('aria-current',pages[i] === (quickOrigin || page) ? 'page' : 'false');
   });
-  pages.forEach(key => $(key).hidden = key !== page);
+  pages.forEach(key => $(key).hidden = key !== page && key !== quickOrigin);
   renderRecipient();
   renderStatus();
   renderProvider();
@@ -273,10 +284,9 @@ function render() {
   $('generate').textContent = t(manual() ? 'manualAction' : reportMode ? 'askSnapshot' : readOnly() ? 'askFile' : 'generate');
   renderTools();
   renderEditorState();
-  $('title').textContent = t(page);
+  $('title').textContent = t(quickOrigin || page);
   const message = writing ? 'writing' : generating ? 'generating' : notice;
   $('notice').textContent = message ? t(message) : '';
-  $('release').textContent = tag || (releaseStatus ? t(releaseStatus) : '');
   options('theme',['light','dark','system'].map(k=>[k,t(k)]),mode);
   options('lang',[['zh','简体中文'],['en','English'],['system',t('system')]],pref('lang','system'));
   document.dispatchEvent(new Event('agent-render'));
@@ -327,21 +337,52 @@ function clearTransfer() {
   $('manualPanel').hidden = true;
   $('manualText').value = '';
 }
+let catalog = [], catalogId = 0, catalogTimer = 0, catalogBusy = false;
+let configured = false, savedModel = '', catalogRequested = false;
+function setModels(ids, selected) {
+  catalog = ids;
+  const choice = ids.includes(selected) ? selected : '';
+  options('model',[['',t('chooseModel')], ...ids.map(id => [id,id])],choice);
+  $('model').disabled = !ids.length || catalogBusy || generating;
+  renderProvider();
+  renderRecipient();
+  document.dispatchEvent(new Event('agent-model'));
+}
+function resetCatalog() {
+  clearTimeout(catalogTimer);
+  catalogId++;
+  catalogBusy = catalogRequested = false;
+  $('catalogStatus').textContent = '';
+  $('sync').disabled = unavailable();
+  setModels([], '');
+}
 function loadModel() {
-  const provider = $('provider').value;
+  ++profileRequest;
   const unsupported = unavailable();
+  configured = wbSignedIn = false;
+  savedModel = '';
   clearTransfer();
   $('profileStatus').textContent = unsupported ? t('unsupported') : '';
   $('key').value = '';
-  $('catalogList').hidden = true;
-  $('model').value = pref('model.' + provider,'');
-  for (const id of ['key','saveProfile','removeProfile','sync']) $(id).disabled = unsupported;
-  if (!unsupported && !manual()) profileAction('status');
+  resetCatalog();
+  for (const id of ['key','saveProfile','removeProfile']) $(id).disabled = unsupported;
+  if (!unsupported && !manual()) return profileAction('status');
 }
 $('provider').onchange = () => { cancelReview(); save('provider',$('provider').value); loadModel(); render(); };
-$('model').oninput = () => {
-  save('model.' + $('provider').value,$('model').value);
+$('model').onchange = () => {
+  if (isBuddy()) save('model.WorkBuddy',$('model').value);
   renderRecipient();
+  document.dispatchEvent(new Event('agent-model'));
+};
+function autoCatalog() {
+  if (page !== 'models' || catalogRequested || manual() || unavailable()) return;
+  if (isBuddy() ? wbSignedIn : configured && !$('key').value.trim()) fetchCatalog();
+}
+document.addEventListener('agent-render',autoCatalog);
+$('key').oninput = () => {
+  resetCatalog();
+  if (!$('key').value.trim() && savedModel) setModels([savedModel],savedModel);
+  if ($('key').value.trim() || configured) catalogTimer = setTimeout(fetchCatalog,700);
 };
 function cancelReview() {
   restoring = false;
@@ -478,30 +519,18 @@ $('allow').onclick = async () => {
   cancelReview(); notice = 'exported'; render();
 };
 $('revoke').onclick = () => { clearFile(); refreshId++; snapshot = null; toolMessage = ''; notice = 'cleared'; render(); };
-$('check').onclick = async () => {
-  // The console's native update manager already performs this check over TLS.
-  if (playStationBrowser && !$('updateManager').hidden) return;
-  $('check').disabled = true; tag = ''; releaseStatus = 'checking'; render();
-  try {
-    const res = await getWithTimeout('https://api.github.com/repos/farquer/ps5-ai-agent/releases/latest',{credentials:'omit'},12000);
-    if (res.status === 404) releaseStatus = 'none';
-    else {
-      if (!res.ok) throw Error();
-      const release = await res.json();
-      if (typeof release.tag_name !== 'string' || !release.tag_name) throw Error();
-      tag = release.tag_name; releaseStatus = '';
-    }
-  } catch (err) { releaseStatus = 'failed'; }
-  finally { $('check').disabled = false; render(); }
-};
 async function consoleRequest(action, data = {}) {
   const dataOut = await getWithTimeout('/api/console/' + action, {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
-  },action.startsWith('updates/') ? 120000 : 30000,res => {
+  },action.startsWith('updates/') ? 120000 : 30000,async res => {
+    if (action === 'policy/get' && res.status === 503) {
+      const info = await res.json().catch(() => null);
+      throw Object.assign(Error(),{status:503,stage:info && info.stage});
+    }
     if (!res.ok) throw Object.assign(Error(),{status:res.status});
     return res.json();
   });
-  if (['write','restore','sample'].includes(action) && window.AgentPolicy) window.AgentPolicy.afterWrite();
+  if (['write','restore','sample','agent/write','agent/restore','device/standby'].includes(action) && window.AgentPolicy) window.AgentPolicy.afterWrite();
   return dataOut;
 }
 
@@ -554,7 +583,31 @@ function renderTools() {
   $('scanInfo').textContent = hints.join(' · ');
 }
 
-$('refreshTools').onclick = async () => {
+let assistantVisible = false;
+function syncAssistant() {
+  const visible = !!(runtime && runtime.consoleTools && page === 'assistant');
+  const entered = visible && !assistantVisible;
+  assistantVisible = visible;
+  if (!entered || writing || toolMessage === 'loadingTools') return;
+  // Returning to an open editor must not discard its draft or pending review.
+  if (snapshot && (consoleFile || reportMode)) {
+    const id = ++refreshId;
+    consoleRequest('health').then(health => {
+      if (id !== refreshId || !snapshot) return;
+      snapshot.health = health;
+      renderTools();
+    }).catch(() => {
+      if (id !== refreshId || !snapshot) return;
+      snapshot.health = null;
+      toolMessage = 'toolError';
+      renderTools();
+    });
+  } else refreshTools();
+}
+document.addEventListener('agent-status',syncAssistant);
+document.addEventListener('agent-render',syncAssistant);
+$('refreshTools').onclick = refreshTools;
+async function refreshTools() {
   const token = ++refreshId;
   $('refreshTools').disabled = true;
   toolMessage = 'loadingTools'; renderTools();
@@ -577,8 +630,7 @@ $('refreshTools').onclick = async () => {
     if (selected !== $('consoleFiles').value || (selected === 'fan' && consoleFile.path !== (inventory && inventory.fanConfig))) clearFile();
   }
   render();
-
-};
+}
 
 $('createSample').onclick = async () => {
   if (writing || generating || !$('editor').hidden || !snapshot || !snapshot.inventory) return;
@@ -653,37 +705,58 @@ async function providerRequest(path, extras, valid = null) {
   const provider = $('provider').value;
   if (unavailable() || manual()) throw Error(t('unsupported'));
   const key = $('key').value.trim(), model = $('model').value.trim();
-  if (window.AgentPolicy) await window.AgentPolicy.checkAI(extras.skill);
-  else if (runtime && runtime.consoleTools) throw Error(t('policyDenied'));
+  if (window.AgentPolicy) await window.AgentPolicy.checkAI(extras.skill,path === 'models');
+  else if (runtime && runtime.consoleTools) throw Error(t('policyOffline'));
   if ((valid && !valid()) || (path === 'edit' && extras.mode !== 'chat' && token !== generation) ||
-      provider !== $('provider').value || model !== $('model').value.trim() || key !== $('key').value.trim())
-    throw Error(t('policyDenied'));
+      provider !== $('provider').value || (path !== 'models' && model !== $('model').value.trim()) || key !== $('key').value.trim())
+    throw Error(t('policyChanged'));
   if (isBuddy()) return wb.request(path, Object.assign({model},extras));
   return getWithTimeout('/api/' + path,{
     method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(Object.assign({provider,key,model},extras))
   },100000,async res => {
-    if (!res.ok) throw Error((await res.text()).slice(0,120));
+    if (!res.ok) {
+      const message = (await res.text()).slice(0,120).trim();
+      if (message === 'Console agent permission changed') throw Error(t('policyChanged'));
+      if (message === 'Console policy unavailable') throw Error(t('policyStorage'));
+      if (message === 'AI requests disabled by console policy') throw Error(t('policyDenied'));
+      if (message === 'Profile storage unavailable') throw Error(t('profileStorage'));
+      if (path === 'models' && /^(Provider HTTP (404|405|501)|Invalid provider response)$/.test(message))
+        throw Error(t('catalogUnavailable')+' ('+message+')');
+      throw Error(message);
+    }
     return res.json();
   });
 }
-$('sync').onclick = async () => {
-  const provider = $('provider').value;
-  $('sync').disabled = true;
+async function fetchCatalog() {
+  if (manual() || unavailable() || (isBuddy() && !wbSignedIn)) return;
+  clearTimeout(catalogTimer);
+  const token = ++catalogId;
+  const current = () => token === catalogId;
+  catalogRequested = catalogBusy = true;
+  $('sync').disabled = $('model').disabled = true;
+  $('catalogStatus').textContent = t('checking');
   try {
-    const ids = await providerRequest('models',{});
-    if (provider !== $('provider').value) return;
-    options('catalogList',[['','—'],...ids.map(id=>[id,id])],'');
-    $('catalogList').hidden = !ids.length;
-    $('notice').textContent = ids.length ? '' : t('empty');
-  } catch (err) { $('notice').textContent = err.message; }
-  finally { $('sync').disabled = false; }
-};
-$('catalogList').onchange = () => {
-  if (!$('catalogList').value) return;
-  $('model').value = $('catalogList').value;
-  $('model').oninput();
-};
+    const values = await providerRequest('models',{},current);
+    if (!current()) return;
+    const ids = [...new Set(values.filter(id => typeof id === 'string' && id.trim()))];
+    const selected = $('model').value || (isBuddy() ? pref('model.WorkBuddy','') : savedModel);
+    setModels(ids,selected);
+    $('catalogStatus').textContent = !ids.length ? t('empty') :
+      selected && !ids.includes(selected) ? t('missingModel') : '';
+  } catch (err) {
+    if (current()) $('catalogStatus').textContent = /Provider HTTP (401|403)|Missing provider or key/.test(err.message) ?
+      t('catalogDenied') : err.message;
+  } finally {
+    if (current()) {
+      catalogBusy = false;
+      $('sync').disabled = false;
+      renderProvider();
+      renderEditorState();
+    }
+  }
+}
+$('sync').onclick = fetchCatalog;
 $('generate').onclick = async () => {
   const token = generation;
   const instruction = $('instruction').value.trim();
@@ -692,7 +765,7 @@ $('generate').onclick = async () => {
     try {
       if (window.AgentPolicy) await window.AgentPolicy.checkAI(skill);
       else if (runtime && runtime.consoleTools) throw Error();
-    } catch (e) { notice = 'policyDenied'; render(); return; }
+    } catch (e) { notice = ''; render(); $('notice').textContent = e.message || t('policyOffline'); return; }
     if (token !== generation || recipient !== $('provider').value || instruction !== $('instruction').value.trim() ||
         skill !== $('skill').value) return;
     cancelReview();
@@ -761,7 +834,7 @@ async function buddyProfile(action, token) {
     if (token !== profileRequest || !isBuddy()) return;
     wbSignedIn = state.configured;
     $('profileStatus').textContent = t(wbSignedIn ? 'wbActive' : 'wbOff');
-    if (!wbSignedIn) $('catalogList').hidden = true;
+    if (!wbSignedIn) resetCatalog();
   } catch (err) {
     wbSignedIn = false;
     if (token === profileRequest && isBuddy()) $('profileStatus').textContent = err.message;
@@ -778,22 +851,35 @@ async function profileAction(action) {
   const model = $('model').value;
   const payload = {provider};
   if (action === 'save') Object.assign(payload,{model,key:$('key').value.trim()});
-  if (action !== 'status') $('saveProfile').disabled = $('removeProfile').disabled = true;
+  if (action !== 'status') {
+    $('catalogStatus').textContent = '';
+    $('profileStatus').textContent = t('checking');
+    clearTimeout(catalogTimer);
+    $('key').disabled = $('saveProfile').disabled = $('removeProfile').disabled = $('sync').disabled = true;
+  }
   try {
     const response = await fetch('/api/profile/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    if (response.status === 500) throw Error(t('profileStorage'));
     if (!response.ok) throw Error((await response.text()).slice(0,120));
     const profile = await response.json();
     if (token !== profileRequest || provider !== $('provider').value) return;
     $('profileStatus').textContent = t(profile.configured ? 'configured' : 'noProfile');
     if (action !== 'status' && (!payload.key || payload.key === $('key').value.trim())) $('key').value = '';
-    if (profile.model && $('model').value === model) {
-      $('model').value = profile.model;
-      $('model').oninput();
+    configured = !!profile.configured;
+    savedModel = profile.model || '';
+    if (action === 'remove') resetCatalog();
+    else if (!$('key').value.trim()) {
+      if (savedModel && !catalog.length && !catalogRequested) setModels([savedModel],savedModel);
+      if (action === 'save' && !catalog.length) resetCatalog();
+      autoCatalog();
     }
   } catch (err) {
     if (token === profileRequest) $('profileStatus').textContent = err.message;
   } finally {
-    if (token === profileRequest && action !== 'status') $('saveProfile').disabled = $('removeProfile').disabled = false;
+    if (token === profileRequest && action !== 'status') {
+      $('key').disabled = $('saveProfile').disabled = $('removeProfile').disabled = false;
+      $('sync').disabled = catalogBusy;
+    }
   }
 }
 $('saveProfile').onclick = () => profileAction('save');

@@ -50,6 +50,12 @@ startup_log_open(void) {
   }
   if(fd < 0) { int err = errno; log_error("create startup.log"); close(dir); errno = err; return -1; }
   FILE *stream = fdopen(fd, "w");
+  /* Retain the immediately preceding service log for intermittent outages.
+   * Only rotate a regular private file. Never follow a user-supplied link. */
+  struct stat old;
+  if(stream && !fstatat(dir,"startup.log",&old,AT_SYMLINK_NOFOLLOW) &&
+     S_ISREG(old.st_mode) && old.st_nlink == 1 && !(old.st_mode & 077))
+    (void)renameat(dir,"startup.log",dir,"startup.previous.log");
   if(!stream || fprintf(stream, AGENT_NAME " " VERSION_TAG " (PID %ld)\n", pid) < 0 ||
      fflush(stream) || renameat(dir, tmp, dir, "startup.log")) {
     int err = errno;
@@ -139,10 +145,6 @@ find_instance(void) {
   return found;
 }
 
-int sceAppInstUtilInitialize(void);
-int sceAppInstUtilTerminate(void);
-int sceAppInstUtilAppInstallAll(void *reserved);
-
 /* An optional export must never prevent the HTTP service from loading.
  * See phantomptr/ps5upload, payload/src/main.c (pop_notification).
  * The language query follows Chiral-FTP's platform/ps5/system.c. */
@@ -168,12 +170,28 @@ resolve_notifications(void) {
   if(handle) dlclose(handle);
 }
 
-/* Startup and the local repair action are serialized by diagnostics.c.
- * See the PS5 launchers cited in PS5-REFERENCES.md. No request can supply
- * a title, installation path or system export. */
+/* Delay both optional Media modules until HTTP is available. SDK v0.50
+ * samples/install_app/Makefile and File Manager load Ipmi before AppInstUtil.
+ * Only the diagnostic entry notice bypasses language lookup and log I/O. */
+void
+platform_boot_notice(const char *stage, int error) {
+  notify_fn send = dlsym(RTLD_DEFAULT, "sceKernelSendNotificationRequest");
+  if(!send) { notice_error = ENOSYS; return; }
+  notify_request_t req = {0};
+  snprintf(req.message, sizeof(req.message),
+           AGENT_NAME " " VERSION_TAG " START\n%s (errno %d)", stage, error);
+  notice_error = send(0, &req, sizeof(req), 0);
+}
+
 typedef int (*install_fn)(const char *, const char *, void *);
-static int installer_active;
-static install_fn install_one;
+static struct {
+  void *ipmi, *module;
+  int (*init)(void);
+  int (*terminate)(void);
+  int (*scan)(void *);
+  install_fn one;
+  int active;
+} installer;
 
 static install_fn
 title_installer(void) {
@@ -182,40 +200,58 @@ title_installer(void) {
   install_fn fn = NULL;
   if(!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &handle))
     fn = (install_fn)kernel_dynlib_resolve(-1, handle, nid);
-  /* SDK v0.50 rtld_sprx.c accepts the literal identifier as well. */
-  if(!fn) fn = (install_fn)dlsym(RTLD_DEFAULT, nid);
+  if(!fn) fn = (install_fn)dlsym(installer.module, nid);
   return fn;
 }
 
 static int
 initialize_installer(void) {
-  int code = sceAppInstUtilInitialize();
-  installer_active = !code;
+  if(!installer.init || !installer.terminate || (!installer.one && !installer.scan)) {
+    startup_log("Media installer unavailable (errno %d)", ENOSYS);
+    return ENOSYS;
+  }
+  int code = installer.init();
+  installer.active = !code;
   return code;
 }
 
 static int
 install_title(void) {
-  startup_log("Media registration method: %s", install_one ? "title-directory" : "app-scan");
-  if(install_one) return install_one(LAUNCHER_TITLE_ID, "/user/app/", NULL);
-  return sceAppInstUtilAppInstallAll(NULL);
+  startup_log("Media registration method: %s", installer.one ? "title-directory" : "app-scan");
+  if(installer.one) return installer.one(LAUNCHER_TITLE_ID, "/user/app/", NULL);
+  return installer.scan(NULL);
 }
 
+/* Serialized by diagnostics.c. A missing module can disable registration
+ * without preventing the program from entering main. */
 static int
 register_launcher(int retry) {
-  install_one = title_installer();
-  /* The broader startup fallback must never be triggered over HTTP. */
-  if(retry && !install_one) {
+  startup_log("Loading Media modules");
+  installer.ipmi = dlopen("libSceIpmi.sprx", RTLD_NOW | RTLD_LOCAL);
+  if(!installer.ipmi) startup_log("libSceIpmi unavailable, trying AppInstUtil directly");
+  installer.module = dlopen("libSceAppInstUtil.sprx", RTLD_NOW | RTLD_LOCAL);
+  if(installer.module) {
+    installer.init = dlsym(installer.module, "sceAppInstUtilInitialize");
+    installer.terminate = dlsym(installer.module, "sceAppInstUtilTerminate");
+    installer.one = title_installer();
+    if(!retry && !installer.one)
+      installer.scan = dlsym(installer.module, "sceAppInstUtilAppInstallAll");
+  } else startup_log("libSceAppInstUtil unavailable");
+
+  int result;
+  if(retry && (!installer.one || !installer.init || !installer.terminate)) {
     startup_log("Media retry unavailable: single-title installer missing");
-    return LAUNCHER_UNSUPPORTED;
+    result = LAUNCHER_UNSUPPORTED;
+  } else {
+    result = launcher_install_mode(LAUNCHER_DIR, initialize_installer, install_title, retry);
   }
-  int result = launcher_install_mode(LAUNCHER_DIR, initialize_installer, install_title, retry);
-  if(installer_active) {
-    int error = sceAppInstUtilTerminate();
-    installer_active = 0;
+  if(installer.active) {
+    int error = installer.terminate();
     if(error) startup_log("sceAppInstUtilTerminate: 0x%08X", (unsigned)error);
   }
-  install_one = NULL;
+  if(installer.module) dlclose(installer.module);
+  if(installer.ipmi) dlclose(installer.ipmi);
+  memset(&installer, 0, sizeof(installer));
   return result;
 }
 #endif

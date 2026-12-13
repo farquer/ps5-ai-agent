@@ -11,7 +11,7 @@ ifeq ($(filter host test-host test-integration test-reliability test-sanitize fe
   include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 endif
 
-SRCS    := src/main.c src/server.c src/lan.c src/lan_network.c src/api.c src/https.c src/profile.c src/entropy.c src/platform.c src/launcher.c src/console.c src/telemetry.c \
+SRCS    := src/main.c src/server.c src/lan.c src/lan_network.c src/api.c src/https.c src/profile.c src/entropy.c src/platform.c src/launcher.c src/console.c src/device.c src/quick.c src/telemetry.c \
            src/history.c src/policies.c src/skill_store.c src/diagnostics.c src/updates.c \
            gen/assets.c .deps/src/cJSON/cJSON.c
 HEADERS := $(wildcard src/*.h) .deps/src/cJSON/cJSON.h VERSION
@@ -24,7 +24,8 @@ CFLAGS_COMMON := -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections -
                  -DMBEDTLS_USER_CONFIG_FILE='"mbedtls_user_config.h"'
 LIBS := -lmicrohttpd -lmbedtls -lmbedx509 -lmbedcrypto -lpthread
 
-PS5_OBJS  := $(patsubst %.c,.build/ps5/%.o,$(SRCS))
+PS5_FILES := openat fstatat mkdirat renameat unlinkat faccessat
+PS5_OBJS  := .build/ps5/src/ps5_file_errors.o $(patsubst %.c,.build/ps5/%.o,$(SRCS))
 HOST_OBJS := $(patsubst %.c,.build/host/%.o,$(SRCS))
 
 .PHONY: all host fetch verify test-host test-integration test-reliability test-sanitize clean
@@ -50,6 +51,10 @@ fetch:
 gen/assets.c: scripts/gen-assets.py $(ASSETS) .deps/cache/cacert.pem
 	$(PYTHON) scripts/gen-assets.py --out $@ $(ASSET_ENTRIES)
 
+.build/ps5/src/ps5_file_errors.o: src/ps5_file_errors.c Makefile
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_COMMON) -c -o $@ $<
+
 .build/ps5/%.o: %.c $(HEADERS) .deps/ps5/.stamp
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_COMMON) -flto=thin -fno-asynchronous-unwind-tables -fno-unwind-tables \
@@ -61,11 +66,19 @@ gen/assets.c: scripts/gen-assets.py $(ASSETS) .deps/cache/cacert.pem
 
 $(BIN): $(PS5_OBJS)
 	@mkdir -p dist
-	$(CC) -flto=thin -Wl,--gc-sections -Wl,--strip-all -Wl,--build-id=md5 -o $@ $^ -L.deps/ps5/lib $(LIBS) -lSceAppInstUtil
+	$(CC) -flto=thin $(foreach fn,$(PS5_FILES),-Wl,--wrap=$(fn)) -Wl,--gc-sections -Wl,--strip-all -Wl,--build-id=md5 -o $@ $^ -L.deps/ps5/lib $(LIBS)
 
 $(HOST_BIN): $(HOST_OBJS)
 	@mkdir -p dist
 	$(HOST_CC) -o $@ $^ -L.deps/host/lib $(LIBS)
+
+.PHONY: probe
+probe: dist/ps5-ai-agent-probe.elf
+	$(PYTHON) scripts/verify-probe.py $<
+
+dist/ps5-ai-agent-probe.elf: tools/startup-probe.c src/boot.h src/agent.h VERSION Makefile
+	@mkdir -p dist
+	$(CC) $(CFLAGS_COMMON) -Wl,--gc-sections -Wl,--strip-all -Wl,--build-id=md5 -o $@ $<
 
 verify: $(BIN)
 	./scripts/verify-elf.sh $(BIN)
@@ -73,6 +86,8 @@ verify: $(BIN)
 test-host: $(HOST_BIN)
 	$(PYTHON) tests/verify_native.py
 	$(PYTHON) tests/verify_startup.py
+	$(PYTHON) tests/verify_boot.py
+	$(PYTHON) tests/verify_ps5_storage.py
 	$(PYTHON) tests/verify_notifications.py
 	$(PYTHON) tests/verify_registration.py
 
@@ -83,12 +98,17 @@ test-integration: test-host
 	$(PYTHON) tests/verify_direct_ui.py
 	$(PYTHON) tests/verify_lan.py
 	node tests/workbuddy.test.cjs
+	node tests/chat-agent.test.cjs
 	$(PYTHON) tests/verify_workbuddy.py
 	$(PYTHON) tests/verify_first_run.py
 	$(PYTHON) tests/verify_console_ui.py
 	$(PYTHON) tests/verify_device_flow.py
 	$(PYTHON) tests/verify_policies.py
 	$(PYTHON) tests/verify_chat_ui.py
+	$(PYTHON) tests/verify_chat_actions.py
+	$(PYTHON) tests/verify_device_agent.py
+	$(PYTHON) tests/verify_quick.py
+	$(PYTHON) tests/verify_quick_bounds.py
 	$(PYTHON) tests/verify_history.py
 	$(PYTHON) tests/verify_files_ui.py
 	$(PYTHON) tests/verify_skills.py
@@ -102,10 +122,11 @@ test-sanitize: $(HOST_BIN)
 
 SOAK_SECONDS ?= 0
 test-reliability: $(HOST_BIN)
+	$(PYTHON) tests/verify_watchdog.py
 	$(PYTHON) tests/verify_resume.py
 	$(PYTHON) tests/verify_virtual_day.py
 	$(PYTHON) tests/verify_faults.py
 	$(PYTHON) tests/verify_endurance.py --soak-seconds $(SOAK_SECONDS)
 
 clean:
-	rm -rf .build gen $(BIN) $(BIN).sha256 $(HOST_BIN)
+	rm -rf .build gen $(BIN) $(BIN).sha256 $(HOST_BIN) dist/ps5-ai-agent-probe.elf dist/ps5-ai-agent-probe.elf.sha256

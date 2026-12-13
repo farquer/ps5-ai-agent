@@ -58,23 +58,39 @@ private_file(int fd, struct stat *s) {
 
 /* Files are never web assets and are not inside the editable workspace. */
 static cJSON *
-read_state(const char *name, const char *defaults) {
+read_state(const char *name, const char *defaults, const char **stage) {
+  *stage = "directory";
+#ifdef __PROSPERO__
+  /* The v0.50 SDK uses a separate openat stub. For the two fixed app
+   * files use the same ordinary file API as the working boot marker. */
+  char path[1200];
+  if(agent_prepare_directory(agent_data_dir()) ||
+     snprintf(path,sizeof(path),"%s/%s",agent_data_dir(),name) >= (int)sizeof(path)) return NULL;
+  *stage = "open";
+  int fd = open(path,O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+  int missing = fd < 0 && errno == ENOENT;
+#else
   int root = agent_open_root();
   if(root < 0) return NULL;
+  *stage = "open";
   int fd = openat(root, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
   int missing = fd < 0 && errno == ENOENT;
   close(root);
+#endif
   if(fd < 0) return missing ? cJSON_Parse(defaults) : NULL;
   struct stat st;
   char *buf = NULL;
   cJSON *obj = NULL;
+  *stage = "metadata";
   if(!private_file(fd,&st) || !(buf = malloc(st.st_size))) goto done;
+  *stage = "read";
   for(ssize_t pos = 0; pos < st.st_size;) {
     ssize_t n = read(fd,buf+pos,st.st_size-pos);
     if(n < 0 && errno == EINTR) continue;
     if(n <= 0) goto done;
     pos += n;
   }
+  *stage = "format";
   obj = agent_parse_object(buf,st.st_size);
 done:
   close(fd);
@@ -84,6 +100,17 @@ done:
 
 static int
 write_state(const char *name, const cJSON *obj) {
+#ifdef __PROSPERO__
+  char path[1200];
+  if(agent_prepare_directory(agent_data_dir()) ||
+     snprintf(path,sizeof(path),"%s/%s",agent_data_dir(),name) >= (int)sizeof(path)) return 503;
+  char *text = cJSON_PrintUnformatted(obj);
+  if(!text) return 503;
+  size_t len = strlen(text);
+  int status = len > STATE_MAX ? 413 : agent_write_private(path,text,len) ? 503 : 200;
+  free(text);
+  return status;
+#else
   int root = agent_open_root();
   if(root < 0) return 503;
   int status = 503, fd = -1;
@@ -117,6 +144,7 @@ done:
   free(text);
   close(root);
   return status;
+#endif
 }
 
 static int
@@ -140,13 +168,22 @@ copy_fields(cJSON *to, const cJSON *from, const char *const *names) {
 
 static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static cJSON *policy;
+static const char *policy_failure;
 static time_t until;
 static const char *const settings[] = {"scope","directory","readOnly","allowAI","access",NULL};
 static const char initial[] = "{\"revision\":0,\"scope\":\"all\",\"directory\":\"\","
                               "\"readOnly\":false,\"allowAI\":true,\"access\":\"once\"}";
 
+static const char *
+agent_mode(const cJSON *obj) {
+  if(!FIELD(obj,"agentAccess")) return "ask";
+  const char *value = STR(obj,"agentAccess");
+  return value && (!strcmp(value,"ask") || !strcmp(value,"off") || !strcmp(value,"read") || !strcmp(value,"write")) ? value : NULL;
+}
+
 static int
 valid_settings(const cJSON *obj) {
+  if(!agent_mode(obj)) return 0;
   const char *scope = STR(obj,"scope"), *dir = STR(obj,"directory"), *access = STR(obj,"access");
   if(!scope || !dir || !access || !cJSON_IsBool(FIELD(obj,"readOnly")) ||
      !cJSON_IsBool(FIELD(obj,"allowAI")) || (strcmp(access,"once") && strcmp(access,"session"))) return 0;
@@ -169,8 +206,8 @@ valid_settings(const cJSON *obj) {
 static int
 load_policy(void) {
   if(policy) return 1;
-  policy = read_state("policy.json",initial);
-  if(policy && valid_settings(policy) && revision(policy) >= 0 && cJSON_GetArraySize(policy) == 6) return 1;
+  policy = read_state("policy.json",initial,&policy_failure);
+  if(policy && valid_settings(policy) && revision(policy) >= 0 && cJSON_GetArraySize(policy) == 6 + (FIELD(policy,"agentAccess") != NULL)) return 1;
   cJSON_Delete(policy);
   policy = NULL;
   return 0;
@@ -213,11 +250,56 @@ policy_revoke_temporary(void) {
 }
 
 int
-policy_ai(void) {
+policy_ai_status(void) {
   pthread_mutex_lock(&gate);
-  int ok = load_policy() && YES(policy,"allowAI");
+  int status = !load_policy() ? 503 : YES(policy,"allowAI") ? 200 : 403;
   pthread_mutex_unlock(&gate);
-  return ok;
+  return status;
+}
+
+/* The console lock serializes permission changes with file operations.
+ * A null request is an internal lookup, never a network authorization. */
+int
+policy_agent_access(const cJSON *request) {
+  int access = 0;
+  pthread_mutex_lock(&gate);
+  if(load_policy() && YES(policy,"allowAI")) {
+    const cJSON *rev = request ? FIELD(request,"policyRevision") : NULL;
+    const char *mode = agent_mode(policy);
+    if(request && (!cJSON_IsNumber(rev) || rev->valuedouble != revision(policy))) access = -1;
+    else if(!strcmp(mode,"ask")) {
+      /* The confirmation belongs only to this revision and request. No
+       * editor grant or process-wide change follows from a chat turn. */
+      if(request) access = YES(request,"approved") && (!YES(policy,"readOnly") || remaining()) ? 2 : 1;
+    }
+    else if(!strcmp(mode,"write") && (!YES(policy,"readOnly") || remaining())) access = 2;
+    else if(strcmp(mode,"off")) access = 1;
+  }
+  pthread_mutex_unlock(&gate);
+  return access;
+}
+
+/* The shortcut worker never changes policy. A revision change also
+ * invalidates a screenshot that is waiting for a browser to open. */
+int
+policy_quick_revision(void) {
+  pthread_mutex_lock(&gate);
+  int rev=load_policy() && YES(policy,"allowAI") && strcmp(agent_mode(policy),"off") ? revision(policy) : -1;
+  pthread_mutex_unlock(&gate);
+  return rev;
+}
+
+cJSON *
+quick_load_settings(void) {
+  const char *stage;
+  return read_state("quick-chat.json",
+    "{\"enabled\":false,\"chord\":\"triangle\",\"position\":\"right\",\"opacity\":100,"
+    "\"attach\":false,\"provider\":\"\",\"model\":\"\",\"revision\":0}", &stage);
+}
+
+int
+quick_store_settings(const cJSON *prefs) {
+  return write_state("quick-chat.json",prefs);
 }
 
 /* Caller holds the same console lock across authorization, replacement and
@@ -238,7 +320,10 @@ policy_request(const char *action, const cJSON *in, cJSON *out, int local) {
   if(change) console_lock();
   pthread_mutex_lock(&gate);
   int status = 503;
-  if(!load_policy()) goto done;
+  if(!load_policy()) {
+    if(!change) cJSON_AddStringToObject(out,"stage",policy_failure);
+    goto done;
+  }
   int rev = revision(policy);
   if(change) {
     if(revision(in) != rev) { status = 409; goto done; }
@@ -251,6 +336,7 @@ policy_request(const char *action, const cJSON *in, cJSON *out, int local) {
      * Replayed approvals cannot unlock the console after expiry or restart. */
     cJSON *fresh = cJSON_CreateObject();
     if(!fresh || !copy_fields(fresh,set ? in : policy,settings) ||
+       !cJSON_AddStringToObject(fresh,"agentAccess",agent_mode(set ? in : policy)) ||
        !cJSON_AddNumberToObject(fresh,"revision",rev+1)) {
       cJSON_Delete(fresh);
       goto done;
@@ -263,6 +349,7 @@ policy_request(const char *action, const cJSON *in, cJSON *out, int local) {
   }
   int left = remaining();
   status = copy_fields(out,policy,settings) &&
+           cJSON_AddStringToObject(out,"agentAccess",agent_mode(policy)) &&
            cJSON_AddNumberToObject(out,"revision",revision(policy)) &&
            cJSON_AddBoolToObject(out,"local",local) &&
            cJSON_AddNumberToObject(out,"grantSeconds",left) &&
@@ -310,7 +397,8 @@ memory_request(const char *action, const cJSON *in, cJSON *out) {
   if((clear || save) && !YES(in,"approved")) return 403;
   if(save && !valid_memory(in)) return 422;
   pthread_mutex_lock(&notebook);
-  cJSON *old = read_state("memory.json",empty), *reset = NULL;
+  const char *stage;
+  cJSON *old = read_state("memory.json",empty,&stage), *reset = NULL;
   int status = 503;
   if(!old || cJSON_GetArraySize(old) != 5 || !valid_memory(old) || revision(old) < 0) goto done;
   int rev = revision(old);

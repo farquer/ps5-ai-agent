@@ -102,6 +102,12 @@ int main(int argc, char **argv) {
   int missing = is("no-notice");
   int chinese = !(missing || is("no-service") || is("no-param") ||
                   is("query-failed") || is("english") || is("unknown"));
+  expected = "PS5 AI Agent test START\nsaved (errno 0)";
+  platform_boot_notice("saved", 0);
+  assert(attempts == 1 && deliveries == !missing && !opens && !queries);
+  assert(notification_error() == (missing ? ENOSYS : is("send-failed") ? -1234 : 0));
+  attempts = deliveries = 0;
+  notice_error = 0;
   assert((startup_log_open() < 0) == is("no-log"));
   startup_log("Starting request test");
   assert(!attempts && !deliveries && !notification_error());

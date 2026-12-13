@@ -27,6 +27,13 @@
 #include "lan_network.h"
 
 #define LAN_LIMIT 8
+#ifdef __PROSPERO__
+#include <dlfcn.h>
+/* Used only by the optional authenticated TLS relay. */
+static int (*relay_pair)(int, int, int, int *);
+#else
+#define relay_pair socketpair
+#endif
 
 static struct {
   int listener;
@@ -124,7 +131,7 @@ serve(void *arg) {
     if(err != MBEDTLS_ERR_SSL_CONN_EOF) handshake_failure(err);
     goto done;
   }
-  if(socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) {
+  if(relay_pair(AF_UNIX, SOCK_STREAM, 0, pair)) {
     startup_log("LAN authenticated, socketpair failed (errno %d)", errno);
     goto done;
   }
@@ -219,6 +226,7 @@ lan_status(void) {
 /* Only the main thread starts/stops this daemon. Keep its callback context
  * immutable until MHD_stop_daemon has joined all active HTTP workers. */
 static struct lan_network direct_network;
+static struct listener_health direct_socket;
 static _Atomic uint32_t published_ip;
 static _Atomic(const char *) mode = "starting";
 
@@ -265,7 +273,11 @@ lan_refresh(void) {
     lan_choose_network(interfaces, &chosen);
     if(interfaces) freeifaddrs(interfaces);
   } else network_error = errno ? errno : -1;
-  if(lan.http && chosen.ip == direct_network.ip && chosen.mask == direct_network.mask) return 1;
+  if(lan.http && chosen.ip == direct_network.ip && chosen.mask == direct_network.mask) {
+    if(!listener_lost(lan.http,&direct_socket)) return 1;
+    startup_log("LAN socket no longer listening, restarting port " AGENT_PORT_STR);
+    stop_direct();
+  }
   if(lan.http) {
     startup_log("LAN IPv4 address or subnet changed; stopping previous HTTP listener");
     stop_direct();
@@ -277,6 +289,7 @@ lan_refresh(void) {
     waiting = 1;
     return 1;
   }
+  direct_socket = (struct listener_health){0};
   direct_network = chosen;
   direct_url(lan.origin, sizeof(lan.origin), chosen.ip);
   errno = 0;
@@ -368,6 +381,10 @@ lan_start(void) {
     return lan_error("key_permissions", EACCES);
   }
 
+#ifdef __PROSPERO__
+  relay_pair = dlsym(RTLD_DEFAULT, "socketpair");
+  if(!relay_pair) return lan_error("socketpair", ENOSYS);
+#endif
   if(crypto_ready()) return lan_error("crypto_init", -1);
   mbedtls_entropy_init(&lan.entropy);
   mbedtls_ctr_drbg_init(&lan.random);

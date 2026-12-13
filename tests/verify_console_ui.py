@@ -26,7 +26,7 @@ def exercise(page, data, mounts):
     expect(page.locator('#provider option[value="WorkBuddy"]')).to_be_disabled()
     el("provider").select_option("Claude")
     el("key").fill(native.KEY)
-    el("model").fill("fixture-model")
+    el("model").select_option("fixture-model")
     el("saveProfile").click()
     expect(el("profileStatus")).to_have_text("Key saved on server")
     nav("Assistant")
@@ -35,7 +35,7 @@ def exercise(page, data, mounts):
     expect(el("readings")).to_contain_text("Unavailable")
     paths = el("consoleFiles").locator("option").all_text_contents()
     assert paths[0] == "/data/fan_control.ini" and paths[1].startswith("large.bin")
-    assert not native.calls
+    assert native.calls and all(call[1]=="GET" for call in native.calls)
     print("PASS console snapshot, largest files first, no provider call on inspection")
 
     el("useReport").click()
@@ -113,7 +113,7 @@ def exercise(page, data, mounts):
     el("revoke").click()
     el("lang").select_option("zh")
     nav("主机助手")
-    expect(el("snapshot")).to_be_hidden()
+    expect(el("snapshot")).to_be_visible()
     expect(el("editor")).to_be_hidden()
     el("refreshTools").click()
     expect(el("readings")).to_contain_text("风扇占空比")
@@ -185,8 +185,8 @@ def check_paired_browser(browser, data, ip):
     expect(page.locator("#key")).to_have_value("")
     assert native.KEY not in page.evaluate("JSON.stringify(localStorage)")
     page.locator("#sync").click()
-    expect(page.locator("#catalogList")).to_be_visible()
-    page.locator("#model").fill("second-model")
+    expect(page.locator("#model")).to_be_enabled()
+    page.locator("#model").select_option("second-model")
     with page.expect_response("**/api/profile/save") as saved:
         page.locator("#saveProfile").click()
     assert saved.value.status == 200 and native.KEY not in saved.value.text()
@@ -300,6 +300,7 @@ def check_paired_browser(browser, data, ip):
 
 
 if __name__ == "__main__":
+    native.Provider.models = ["fixture-model","second-model"]
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
         data, mounts = tmp/"data", tmp/"mounts"

@@ -201,40 +201,39 @@ def browser_tests(browser, data, lan):
     page.goto(native.ORIGIN)
     page.get_by_role("button", name="Updates", exact=True).click()
     el = lambda name: page.locator("#update"+name)
-    expect(el("Previous")).to_contain_text("v1.0.1")
+    expect(page.locator("#updates button:visible")).to_have_count(2)
+    expect(el("Now")).to_be_disabled()
     page.locator("#check").click()
-    expect(el("Fetch")).to_contain_text("v1.0.3")
-    el("Fetch").click()
-    expect(el("Notice")).to_contain_text("SHA-256 verified")
-    with page.expect_download() as event:
-        el("Save").click()
-    assert event.value.path().read_bytes() == sample(3)
-    el("Stage").click()
-    el("Cancel").click()
+    expect(el("Notice")).to_contain_text("v1.0.3")
     assert api("status")["current"]["tag"] == "v1.0.2"
-    el("File").set_input_files(dict(name="example.elf",mimeType="application/octet-stream",buffer=sample(3)[:-1]+b"!"))
+    Release.content = sample(3)[:-1]+b"!"
+    el("Now").click()
     expect(el("Notice")).to_contain_text("Verification failed")
-    expect(el("Stage")).not_to_be_visible()
-    el("File").set_input_files(dict(name="example.elf",mimeType="application/octet-stream",buffer=sample(3)))
-    expect(el("Notice")).to_contain_text("SHA-256 verified")
-    el("Stage").click()
-    el("Confirm").click()
-    expect(el("Previous")).to_contain_text("v1.0.2")
+    expect(el("Now")).to_be_disabled()
+    assert api("status")["current"]["tag"] == "v1.0.2"
+    publish(3)
+    page.locator("#check").click()
+    expect(el("Notice")).to_contain_text("v1.0.3")
+    el("Now").click()
+    expect(el("Notice")).to_contain_text("verified and saved")
+    expect(el("Now")).to_be_disabled()
+    assert api("status")["previous"]["tag"] == "v1.0.2"
     assert sorted(f.read_bytes() for f in (data/"updates").glob("*.elf")) == [sample(2),sample(3)]
-    with page.expect_download() as event:
-        el("Previous").click()
-    assert event.value.path().read_bytes() == sample(2)
+    assert api("export", sha256=sha(sample(2)))["data"] == b64(sample(2))
     assert not errors, errors
     page.close()
-    print("PASS local browser verified save, rejection, explicit staging, rollback download and two-slot rotation")
+    print("PASS local two-button update, corrupt download rejection, retry, staging, recovery export and two-slot rotation")
 
     page = browser.new_page(locale="zh-CN", viewport={"width":390,"height":844})
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(lan)
     page.get_by_role("button", name="更新中心", exact=True).click()
-    el("Fetch").click()
-    expect(el("Notice")).to_contain_text("通过核验")
-    expect(el("Stage")).not_to_be_visible()
+    page.locator("#check").click()
+    expect(el("Notice")).to_contain_text("v1.0.3")
+    with page.expect_download() as event:
+        el("Now").click()
+    assert event.value.path().read_bytes() == sample(3)
+    expect(el("Notice")).to_contain_text("已请求下载")
     assert page.evaluate("""async ([path,body]) => (await fetch(path,{method:'POST',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).status""",
         [PREFIX+"stage",dict(approved=True,sha256=sha(sample(3)),data=b64(sample(3)))]) == 403

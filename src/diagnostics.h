@@ -3,7 +3,7 @@
 
 #include "cJSON.h"
 
-enum startup_stage { BOOT_LOG, BOOT_PLATFORM, BOOT_LOCAL, BOOT_SHORTCUT, BOOT_LAN, BOOT_COUNT };
+enum startup_stage { BOOT_LOG, BOOT_PLATFORM, BOOT_LOCAL, BOOT_LAN, BOOT_SHORTCUT, BOOT_COUNT };
 enum { LAUNCHER_UNSUPPORTED = -2 };
 void diagnostics_begin(void);
 void diagnostics_stage(enum startup_stage stage, int code);

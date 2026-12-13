@@ -41,12 +41,16 @@
   const panel = $('policyPanel');
   add(panel,'h2','','主机文件与模型权限','Console file and model access');
   const policyState = status(panel,'policyState');
-  add(panel,'p','','策略适用于所有连接。目录只能缩小已有授权。临时放行也需要逐次确认修改，重启或 30 分钟后自动失效。',
-    'Applies to every client. A folder narrows existing permissions. Temporary grants expire after 30 minutes or restart. Each change still requires review.');
-  const scope = select(panel,'policyScope','允许的范围','Allowed scope',[
-    ['all','所有已授权文件','All authorized files'],['workspace','工作区','Workspace'],
-    ['app','已授权应用','Authorized apps'],['fan','风扇配置','Fan configuration']]);
-  const directory = field(panel,'input','policyDirectory','相对目录，可留空','Relative folder, optional',1);
+  const agentAccess = select(panel,'policyAgent','AI 主机操作','AI console actions',[
+    ['ask','写入前询问','Ask before changes'],['off','禁止','Disabled'],['read','只读','Read only'],['write','允许直接修改','Allow direct changes']]);
+  add(panel,'p','','仅在可信局域网使用。同网段的设备都可以读取主机数据，向模型发送数据，并在自己的页面确认写入或待机。「允许直接修改」会跳过写入确认。',
+    'Use a trusted network. Subnet clients can read console data, share it with models and approve writes or rest mode on their own device. Direct changes skip confirmation.');
+  const advanced = add(panel,'details','policyAdvanced');
+  add(advanced,'summary','','可选范围限制','Optional scope restrictions');
+  const scope = select(advanced,'policyScope','允许的范围','Allowed scope',[
+    ['all','全部支持的文件','All supported files'],['workspace','工作区','Workspace'],
+    ['app','应用配置','App configurations'],['fan','风扇配置','Fan configuration']]);
+  const directory = field(advanced,'input','policyDirectory','相对目录，可留空','Relative folder, optional',1);
   directory.maxLength = 1023;
   const locked = field(panel,'input','policyReadOnly','仅允许读取主机文件','Read-only console files');
   const ai = field(panel,'input','policyAI','允许通过助手向模型发起请求','Allow model requests through the assistant');
@@ -65,7 +69,7 @@
   function showPolicy() {
     panel.hidden = !native();
     const local = state && state.local;
-    for (const input of [locked,ai,access,scope,directory,apply]) input.disabled = busy || !local;
+    for (const input of [locked,ai,access,scope,directory,apply,agentAccess]) input.disabled = busy || !local;
     directory.disabled = directory.disabled || !['workspace','app'].includes(scope.value);
     access.disabled = access.disabled || !locked.checked;
     grant.hidden = !local || !state.readOnly || !!temporary();
@@ -76,7 +80,8 @@
     policyState.textContent = !state ? tr('策略不可用','Policy unavailable') :
       [local ? tr('本机管理','Local control') : tr('仅主机可更改','Change on console only'),
        state.scope + (state.directory ? '/'+state.directory : ''),
-       allowed() ? tr('可审批写入','Writes with approval') : tr('只读','Read-only'),
+       allowed() ? state.agentAccess === 'write' && state.allowAI ? tr('AI 可直接修改','Direct AI changes') :
+         tr('编辑器可审批写入','Editor writes with approval') : tr('只读','Read-only'),
        temporary() ? (state.access === 'once' ? tr('剩余 1 次','One left') :
          Math.ceil((deadline-performance.now())/60000)+tr(' 分钟',' min')) : '',
        state.allowAI ? '' : tr('模型请求已禁用','Model requests disabled')].filter(Boolean).join(' · ');
@@ -87,6 +92,7 @@
     state = data;
     deadline = state ? performance.now()+state.grantSeconds*1000 : 0;
     if (state && (reset || !dirty)) {
+      agentAccess.value = state.agentAccess || 'off';
       scope.value = state.scope;
       directory.value = state.directory;
       locked.checked = state.readOnly;
@@ -106,7 +112,12 @@
     } else if (changed && consoleFile && !writing) clearFile();
     if (state && !state.allowAI) clearTransfer();
     showPolicy();
+    showChat();
     if (changed) render();
+  }
+  function policyError(e) {
+    const stage = ['directory','open','metadata','read','format'].includes(e.stage) ? ' · '+e.stage : '';
+    return t(e.status === 503 ? 'policyStorage' : e.status === 403 ? 'policyOrigin' : 'policyOffline')+stage;
   }
   async function loadPolicy(reset) {
     if (!native() || busy || (dirty && !reset)) return;
@@ -114,13 +125,15 @@
     try {
       const data = await consoleRequest('policy/get');
       if (id === fetching) { assignPolicy(data,reset); note.textContent = ''; }
-    } catch (e) { if (id === fetching) assignPolicy(null,false); }
+    } catch (e) {
+      if (id === fetching) { assignPolicy(null,false); note.textContent = policyError(e); }
+    }
   }
   async function setPolicy(action) {
     if (busy || !state || !state.local) return;
     const body = {approved:true,revision:state.revision};
     if (action === 'set') Object.assign(body,{scope:scope.value,directory:directory.disabled ? '' : directory.value,
-      readOnly:locked.checked,allowAI:ai.checked,access:access.value});
+      readOnly:locked.checked,allowAI:ai.checked,agentAccess:agentAccess.value,access:access.value});
     fetching++;
     busy = true;
     showPolicy();
@@ -140,24 +153,37 @@
   refresh.onclick = () => loadPolicy(true);
   window.AgentPolicy = Object.freeze({
     canRead, canWrite:(s,p) => !!(canRead(s,p) && allowed()),
-    async checkAI(skill) {
+    async checkAI(skill,catalog = false) {
+      if (!runtime) await checkStatus();
       if (runtime && runtime.platform === 'Desktop Go') return;
-      if (!native() || busy || !state) throw Error(t('policyDenied'));
-      const prior = state.revision;
-      const current = await consoleRequest('policy/get');
-      if (busy || !state || state.revision !== prior) throw Error(t('policyDenied'));
-      if (current.revision !== prior || current.writable !== state.writable) {
-        assignPolicy(current,false);
-        throw Error(t('policyDenied'));
+      if (!native()) throw Error(t('policyOffline'));
+      if (busy) throw Error(t('policyChanged'));
+      // Always fetch a fresh decision, including after a failed initial load.
+      // A catalog contains no document or draft from a previous grant.
+      const prior = state;
+      const id = ++fetching;
+      let current;
+      try {
+        current = await consoleRequest('policy/get');
+        if (!current || typeof current.allowAI !== 'boolean' || !Number.isInteger(current.revision)) throw Error();
+      } catch (e) {
+        if (id === fetching) { assignPolicy(null,false); note.textContent = policyError(e); }
+        throw Error(policyError(e));
       }
+      if (busy || !native() || (state !== prior && (!state || state.revision !== current.revision)))
+        throw Error(t('policyChanged'));
+      const changed = prior && (current.revision !== prior.revision || current.writable !== prior.writable);
+      if (!state || changed) assignPolicy(current,false);
+      if (id === fetching) note.textContent = '';
       if (!current.allowAI) throw Error(t('policyDenied'));
+      if (changed && !catalog) throw Error(t('policyChanged'));
       if (skill) {
         if (!window.AgentSkills) throw Error(t('disabledSkill'));
         await window.AgentSkills.refresh();
         if (!window.AgentSkills.active(skill)) throw Error(t('disabledSkill'));
       }
-      if (!native() || busy || !state || !state.allowAI || state.revision !== prior)
-        throw Error(t('policyDenied'));
+      if (!native() || busy || !state || !state.allowAI || state.revision !== current.revision)
+        throw Error(t('policyChanged'));
     },
     afterWrite() {
       if (!temporary() || state.access !== 'once') return;
@@ -202,6 +228,8 @@
   }
   function reason(e) {
     const msg = String(e.message);
+    if (['policyDenied','policyOffline','policyStorage','policyOrigin','policyChanged','profileStorage','catalogUnavailable']
+        .some(key => msg.startsWith(t(key)))) return msg;
     if (/40[13]|Missing provider or key/.test(msg)) return tr('检查密钥和模型访问权限','Check credentials and model access');
     if (/402/.test(msg)) return tr('检查账户余额','Check account balance');
     if (/429/.test(msg)) return tr('请求受限或配额不足','Rate limited or quota exceeded');
@@ -238,27 +266,103 @@
       showModels();
     }
   }
-  for (const id of ['provider','model','key','catalogList','saveProfile','removeProfile']) {
-    $(id).addEventListener(id.endsWith('Profile') ? 'click' : id === 'provider' || id === 'catalogList' ? 'change' : 'input',
+  for (const id of ['provider','model','key','saveProfile','removeProfile']) {
+    $(id).addEventListener(id.endsWith('Profile') ? 'click' : id === 'provider' ? 'change' : 'input',
       () => { healthId++; health.textContent = ''; showModels(); });
   }
   checkKey.onclick = () => probe(false);
   checkModel.onclick = () => probe(true);
 
-  const chat = add($('memory'),'article');
-  const recipient = add(chat,'h2','chatRecipient');
-  add(chat,'p','','只有点击发送才会请求上方模型。对话不会自动操作文件或更改主机设置。',
-    'Send submits to the model above. This chat cannot change files or console settings.');
+  const chat = add($('memory'),'div','chatWindow');
+  const bar = add(chat,'div','chatBar');
+  add(bar,'h2','','对话','Chat');
+  const forget = add(bar,'button','chatForget','清空对话','Clear chat');
+  const notebookToggle = add(bar,'button','memoryToggle','共享记忆','Shared memory');
+  notebookToggle.setAttribute('aria-controls','memoryPanel');
   const transcript = add(chat,'div','chatTranscript');
   transcript.setAttribute('role','log');
-  const message = field(chat,'textarea','chatMessage','输入问题','Your message',3);
-  message.maxLength = 4096;
-  const include = field(chat,'input','chatContext','本次附带项目说明、偏好与最近 12 轮对话','Include project, preferences and up to 12 recent turns with this request');
-  const send = add(chat,'button','chatSend','发送','Send');
-  send.className = 'primary';
-  const forget = add(chat,'button','chatForget','清空对话','Clear conversation');
+  transcript.tabIndex = 0;
   const response = status(chat,'chatStatus');
-  const notes = add($('memory'),'article');
+  const undo = add(chat,'button','chatUndo','撤销上次 AI 修改','Undo last AI change');
+  const picture = add(chat,'div','screenAttachment');
+  picture.hidden = true;
+  const preview = add(picture,'img','screenPreview');
+  const previewNote = add(picture,'span');
+  const dismiss = add(picture,'button','screenRemove','取消','Cancel');
+  const approval = add(chat,'div','chatApproval');
+  approval.hidden = true;
+  approval.setAttribute('role','group');
+  approval.setAttribute('aria-labelledby','approvalTitle');
+  add(approval,'strong','approvalTitle','允许这次操作吗？','Allow this change?');
+  const description = add(approval,'pre','approvalDescription');
+  description.tabIndex = 0;
+  const decline = add(approval,'button','chatDecline','取消','Cancel');
+  const accept = add(approval,'button','chatApprove','允许一次','Allow once');
+  accept.className = 'primary';
+  let pending = null;
+  function finishApproval(ok) {
+    const done = pending;
+    pending = null;
+    approval.hidden = true;
+    description.textContent = '';
+    if (done) done(ok);
+  }
+  approval.addEventListener('keydown',event => {
+    if (pending && (event.key === 'Escape' || event.keyCode === 27)) {
+      event.preventDefault();
+      finishApproval(false);
+    }
+  });
+  decline.onclick = () => finishApproval(false);
+  accept.onclick = () => finishApproval(true);
+  function authorize(text) {
+    if (state.agentAccess === 'write') return true;
+    if (state.agentAccess !== 'ask' || pending) return false;
+    response.textContent = '';
+    description.textContent = text;
+    approval.hidden = false;
+    description.scrollTop = 0;
+    decline.focus();
+    return new Promise(resolve => { pending = resolve; });
+  }
+  const composer = add(chat,'div','composer');
+  const message = add(composer,'textarea','chatMessage');
+  message.rows = 2;
+  message.maxLength = 4096;
+  const actions = add(composer,'div','chatActions');
+  const screenButton = add(actions,'button','chatScreen');
+  screenButton.textContent = '＋';
+  const recipient = add(actions,'button','chatRecipient');
+  recipient.onclick = () => document.querySelector('nav [data-page="models"]').click();
+  const send = add(actions,'button','chatSend','发送','Send');
+  send.className = 'primary';
+  const options = add(chat,'div','chatOptions');
+  const include = field(options,'input','chatContext','附带上下文','Include context');
+  const info = add(options,'details','chatHelp');
+  const badge = add(info,'summary');
+  const agentInfo = status(info,'chatAgentInfo');
+  add(info,'p','','发送会自动识别主机操作。只读免确认，写入前备份。操作可能向模型发送主机读数、候选路径和目标文件。勾选上下文会附带项目、偏好和最近的普通对话。',
+    'Send detects console actions. Reads need no prompt. Writes are backed up. Models may receive readings, paths and a file. Optional context includes project notes, preferences and recent chats.');
+  const notes = add($('memory'),'article','memoryPanel');
+  notes.hidden = true;
+  notebookToggle.setAttribute('aria-expanded','false');
+  notebookToggle.onclick = () => {
+    notes.hidden = !notes.hidden;
+    notebookToggle.setAttribute('aria-expanded',String(!notes.hidden));
+    chat.classList.toggle('show-notes',!notes.hidden);
+    if (notes.hidden) transcript.scrollTop = transcript.scrollHeight;
+  };
+  message.onkeydown = e => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229 ||
+        (!e.ctrlKey && !e.metaKey && (playStationBrowser || navigator.maxTouchPoints))) return;
+    e.preventDefault();
+    if (!attachment) send.click();
+  };
+  message.oninput = () => {
+    updateSend();
+    message.style.height = 'auto';
+    message.style.height = Math.min(message.scrollHeight,144)+'px';
+  };
   add(notes,'h2','','共享记忆','Shared memory');
   add(notes,'p','','默认不保存对话。保存的项目、偏好和对话保存在主机上，所有能访问本服务的设备都能读取和修改。请勿填写密钥或隐私信息。关闭记录并保存会清除已保存对话。',
     'Chat storage is off by default. All clients with access can read and edit saved notes and chats on this console. Keep secrets out. Saving with history off removes saved turns.');
@@ -273,30 +377,90 @@
   const erase = add(notes,'button','memoryConfirm','确认清除','Confirm erase');
   const cancel = add(notes,'button','memoryCancel','取消','Cancel');
   const result = status(notes,'memoryStatus');
-  let loaded = null, turns = [], working = false;
+  let attachment = null, ticket = null, captureId = 0;
+  let loaded = null, turns = [], working = false, undoTarget = null, session = 0;
+  const agentEnabled = () => state && state.allowAI && ['ask','read','write'].includes(state.agentAccess);
+  const agentWritable = () => agentEnabled() && state.agentAccess !== 'read' && allowed();
+  function discardScreen() {
+    ++captureId;
+    if (ticket && ticket.ticket) consoleRequest('device/cancel',ticket).catch(() => {});
+    ticket = attachment = null;
+    preview.removeAttribute('src');
+    picture.hidden = true;
+  }
+  function invalidate() { finishApproval(false); session++; undoTarget = null; discardScreen(); }
+  document.addEventListener('agent-permissions',invalidate);
+  for (const id of ['provider','model','key','saveProfile','removeProfile'])
+    $(id).addEventListener(id.endsWith('Profile') ? 'click' : id === 'provider' ? 'change' : 'input',invalidate);
+
   function confirmErase(open) {
     clear.hidden = forget.hidden = open;
     erase.hidden = cancel.hidden = !open;
   }
   confirmErase(false);
+  function updateSend() {
+    const local = ['version','status','standby'].includes(window.ChatAgent.intent(message.value));
+    const noProvider = manual() || unavailable() || (isBuddy() && !wbSignedIn);
+    send.disabled = working || !loaded || !!ticket || (noProvider && (!local || !!attachment));
+    if (manual() && !local && !response.textContent) response.textContent = t('manualInfo');
+    else if ((!manual() || local) && response.textContent === t('manualInfo')) response.textContent = '';
+  }
   function showChat() {
-    recipient.textContent = destination();
+    recipient.textContent = ($('model').value || tr('选择模型','Choose model'))+' ▾';
+    recipient.title = destination();
+    recipient.disabled = working || !!ticket;
+    screenButton.title = tr('附上 PS5 屏幕截图','Attach a PS5 screenshot');
+    screenButton.setAttribute('aria-label',screenButton.title);
+    preview.alt = tr('新截图预览','New screenshot preview');
+    screenButton.disabled = working || !!ticket || !!attachment;
+    send.textContent = attachment ? tr('发送截图','Send image') : tr('发送','Send');
+    message.placeholder = tr('给 AI 发消息…','Message the assistant…');
+    message.setAttribute('aria-label',message.placeholder);
+    transcript.setAttribute('aria-label',tr('对话记录','Conversation'));
+    if (transcript.firstChild && !turns.length && transcript.lang !== language()) draw();
+    if (!message.value) message.style.height = '';
     for (const node of [send,forget,clear,commit,erase,cancel,message,include,project,prefs,remember])
       node.disabled = working || !loaded;
     reload.disabled = working;
-    send.disabled = send.disabled || manual() || unavailable() || (isBuddy() && !wbSignedIn);
-    if (manual()) response.textContent = t('manualInfo');
-    else if (response.textContent === t('manualInfo')) response.textContent = '';
+    updateSend();
+    dismiss.disabled = working;
+    if (ticket || attachment) include.disabled = true;
+    undo.hidden = !undoTarget;
+    undo.disabled = working || !agentWritable() || !!ticket || !!attachment;
+    badge.textContent = !agentEnabled() ? tr('PS5 操作已关闭','PS5 actions off') :
+      agentWritable() && state.agentAccess === 'ask' ? tr('写入前询问','Ask before changes') :
+      agentWritable() ? tr('PS5 可直接修改','PS5 direct changes') : tr('PS5 只读','PS5 read only');
+    agentInfo.textContent = !agentEnabled() ?
+      tr('请在 PS5 本机「设置 → AI 主机操作」开启。','Enable AI console actions in Settings on the PS5.') :
+      agentWritable() ? tr('更改写入策略请前往「设置」。','Manage changes in Settings.') :
+      tr('当前仅允许读取。','Currently read only.');
   }
-  function draw() {
+  function draw(pendingUser) {
     transcript.textContent = '';
+    transcript.lang = language();
+    if (!turns.length && !pendingUser) {
+      const empty = add(transcript,'div','chatEmpty');
+      add(empty,'strong').textContent = tr('今天想做什么？','What would you like to do?');
+      for (const text of [tr('检查系统版本','Check system version'),
+                          tr('查看主机状态','Show console status')]) {
+        const suggestion = add(empty,'button');
+        suggestion.textContent = text;
+        suggestion.onclick = () => { if (!working) { message.value = text; updateSend(); message.focus(); } };
+      }
+    }
+    function bubble(text) {
+      const item = add(transcript,'pre');
+      item.className = 'chat-user';
+      item.textContent = text;
+    }
     for (const turn of turns) {
+      bubble(turn.user);
       const row = add(transcript,'div');
-      add(row,'strong').textContent = tr('你','You');
-      add(row,'pre').textContent = turn.user;
-      add(row,'strong').textContent = 'AI';
+      row.className = 'chat-reply';
+      add(row,'strong').textContent = turn.operation ? tr('PS5 操作','PS5 action') : 'PS5 AI Agent';
       add(row,'pre').textContent = turn.assistant;
     }
+    if (pendingUser) bubble(pendingUser);
     transcript.scrollTop = transcript.scrollHeight;
   }
   async function changeMemory(action,body) {
@@ -320,6 +484,7 @@
       if (action === 'forget') {
         if (loaded.remember) await changeMemory('save',Object.assign({},loaded,{turns:[]}));
         turns = [];
+        invalidate();
       } else {
         if (action === 'save') {
           await changeMemory('save',{project:project.value,preferences:prefs.value,
@@ -335,24 +500,145 @@
     } catch (e) { memoryError(e); }
     finally { working = false; showChat(); }
   }
-  send.onclick = async () => {
+  async function runAction(restore,tool = '') {
+    if (working || !agentEnabled() || !loaded) return;
     const user = message.value.trim();
+    if (!restore && window.ChatAgent.intent(user) === 'capture') return armScreen();
+    if (restore ? !undoTarget : (!user || (!$('model').value.trim() && !window.ChatAgent.intent(user)))) {
+      response.textContent = t('missing'); return;
+    }
+    const token = ++session, dest = destination(), rev = state.revision;
+    const valid = () => token === session && page === 'memory' && agentEnabled() && state.revision === rev &&
+      !busy && destination() === dest;
+    working = true;
+    include.checked = false;
+    showChat();
+    try {
+      draw(restore ? undo.textContent : user);
+      const answer = await window.ChatAgent.run({user,restore:restore ? undoTarget : null,rev,valid,tr,
+        tool,authorize,writable:agentWritable,progress:text => { response.textContent = text; }});
+      if (answer.capture) {
+        draw();
+        working = false;
+        return armScreen();
+      }
+      if (answer.changed) undoTarget = answer.undo || null;
+      turns = turns.concat({operation:true,user:restore ? undo.textContent : user,assistant:answer.text}).slice(-12);
+      draw();
+      if (!restore) message.value = '';
+      response.textContent = '';
+    } catch (e) {
+      draw();
+      response.textContent = e.agentMessage || (e.status === 409 ?
+        tr('权限或文件已更改，请刷新后核对。','Permissions or file changed. Reload and verify.') : e.status === 403 ?
+        tr('权限不足或文件可能含凭据。','Access denied or file may contain credentials.') :
+        e.status === 422 ? t('configInvalid') : e.status === 503 ? t('backupError') : e.status ? failed() : reason(e));
+    } finally { working = false; showChat(); }
+  }
+  function screenError(e) {
+    if (e.status === 415) return tr('不允许发送图片。模型不支持图片或无法确认其视觉能力。','Image blocked. This model has no verified image support.');
+    if (e.status === 413) return tr('截图超过 4 MiB，请使用 JPEG。','Screenshot exceeds 4 MiB. Use JPEG.');
+    if (e.status === 403 || e.status === 409) return tr('截图请求已失效，请检查授权后重试。','Capture expired. Check permissions and retry.');
+    return tr('无法读取新截图，请检查主机相册与网络。','Cannot read a fresh capture. Check gallery access and connection.');
+  }
+  async function armScreen(incoming) {
+    if (working || ticket || attachment) return;
+    if (!agentEnabled()) { response.textContent = agentInfo.textContent; return; }
+    if (!$('model').value || manual() || isBuddy()) { response.textContent = screenError({status:415}); return; }
+    const id = ++captureId;
+    const args = {policyRevision:state.revision,provider:$('provider').value,model:$('model').value};
+    ticket = args;
+    include.checked = false;
+    picture.hidden = false;
+    preview.hidden = true;
+    response.textContent = '';
+    previewNote.textContent = tr('正在检查模型…','Checking model…');
+    showChat();
+    try {
+      if (incoming) {
+        await attachPreview(incoming,id,args);
+        return;
+      }
+      const auth = await consoleRequest('device/capture',{...args,approved:true});
+      if (id !== captureId) return;
+      ticket = {...args,ticket:auth.ticket};
+      previewNote.textContent = tr('请在 45 秒内长按手柄 Create 键截取当前画面。仅预览，不自动发送。',
+        'Hold Create within 45 seconds to take a screenshot. Preview only until you send.');
+      for (let attempt=0; attempt<28; attempt++) {
+        await new Promise(resolve => setTimeout(resolve,1500));
+        if (id !== captureId) return;
+        const result = await consoleRequest('device/preview',ticket);
+        if (id !== captureId) return;
+        if (!result.data) continue;
+        await attachPreview(result,id,args);
+        return;
+      }
+      throw {status:409};
+    } catch (e) {
+      if (id !== captureId) return;
+      response.textContent = e.status === 415 && ticket.ticket ?
+        tr('无法解析 HDR 截图，请改用 JPEG 或 PNG。','Unsupported HDR capture. Use JPEG or PNG.') : screenError(e);
+      discardScreen();
+      showChat();
+    }
+  }
+  async function attachPreview(result,id,args) {
+    const image = 'data:'+result.mime+';base64,'+result.data;
+    preview.src = image;
+    if (preview.decode) await preview.decode();
+    if (id !== captureId) return;
+    attachment = {...args,image};
+    ticket = null;
+    preview.hidden = false;
+    previewNote.textContent = tr('确认只发送这张截图和本次问题给 ','Send only this image and question to ')+destination()+'?';
+    showChat();
+  }
+  screenButton.onclick = () => armScreen();
+  dismiss.onclick = () => { discardScreen(); showChat(); };
+  undo.onclick = () => runAction(true);
+  send.onclick = async () => {
+    const shot = attachment;
+    const routing = !shot && agentEnabled();
+    const sentAt = session, recipientAtSend = destination();
+    const user = message.value.trim() || (shot ? tr('请解读这张 PS5 截图。','Explain this PS5 screenshot.') : '');
+    if (!shot && window.ChatAgent.intent(user)) {
+      if (!agentEnabled()) { response.textContent = agentInfo.textContent; return; }
+      return runAction(false);
+    }
     if (!user || !$('model').value.trim()) { response.textContent = t('missing'); return; }
     if (!loaded || working) return;
-    const content = include.checked ? JSON.stringify({project:project.value,preferences:prefs.value,turns}) : '';
+    const content = include.checked ? JSON.stringify({project:project.value,preferences:prefs.value,turns:turns.filter(turn => !turn.operation)}) : '';
     include.checked = false;
     working = true;
     showChat();
     response.textContent = t('generating');
-    const dest = destination();
+    draw(user);
     try {
-      const answer = await providerRequest('edit',{mode:'chat',instruction:user,content});
+      const valid = () => attachment === shot && page === 'memory' && agentEnabled() &&
+        state.revision === shot.policyRevision && $('provider').value === shot.provider && $('model').value === shot.model;
+      const answer = shot ? await providerRequest('edit',{mode:'chat',instruction:user,content:'',
+        policyRevision:shot.policyRevision,image:shot.image,approved:true},valid) :
+        await providerRequest('edit',{mode:routing ? 'route' : 'chat',instruction:user,content});
+      if (routing) {
+        const tool = window.ChatAgent.route(answer.text || '');
+        if (tool) {
+          draw();
+          if (page !== 'memory' || sentAt !== session || !agentEnabled() ||
+              recipientAtSend !== destination() || user !== message.value.trim()) {
+            response.textContent = t('policyChanged'); return;
+          }
+          working = false;
+          return await (tool === 'capture' ? armScreen() : runAction(false,tool));
+        }
+      }
+      if (shot && !valid()) { draw(); response.textContent = t('policyChanged'); return; }
       if (!answer.text || !answer.text.trim()) throw Error('Incomplete');
-      turns = turns.concat({user,assistant:answer.text}).slice(-12);
+      if (shot) discardScreen();
+      turns = turns.concat({operation:!!shot,user:shot ? '▣ '+user : user,assistant:answer.text}).slice(-12);
       draw();
       message.value = '';
-      response.textContent = dest;
-      if (loaded.remember && remember.checked) {
+      response.textContent = '';
+      if (!shot && loaded.remember && remember.checked) {
         try {
           const history = loaded.turns.concat({user,assistant:answer.text}).slice(-12);
           const row = Object.assign({},loaded,{turns:history});
@@ -361,7 +647,7 @@
         }
         catch (e) { memoryError(e); }
       }
-    } catch (e) { response.textContent = reason(e); }
+    } catch (e) { draw(); response.textContent = reason(e); }
     finally { working = false; showChat(); }
   };
   commit.onclick = () => notebook('save');
@@ -370,8 +656,13 @@
   cancel.onclick = () => confirmErase(false);
   erase.onclick = () => notebook('clear');
   forget.onclick = () => notebook('forget');
+  document.addEventListener('agent-model',showChat);
+  $('model').addEventListener('change',invalidate);
   function update() {
+    document.body.classList.toggle('chat-page',page === 'memory' && !quickOrigin);
     for (const [node,zh,en] of labels) node.textContent = tr(zh,en);
+    if (page !== 'memory' && working) { session++; finishApproval(false); }
+    if (page !== 'memory' && (ticket || attachment)) discardScreen();
     showPolicy();
     showChat();
     showModels();
@@ -382,6 +673,9 @@
     if (native()) loadPolicy(false);
     else if (state) { fetching++; assignPolicy(null,false); }
   }
+  window.installQuickChat({tr,native,add,field,select,status,bar,message,response,agentEnabled,
+    ready:() => loaded && !working, busy:()=>working && !!loaded, blocked:() => working || pending || ticket || attachment,
+    policy:() => state, armScreen, discard:() => { discardScreen(); showChat(); }});
   document.addEventListener('agent-status',connected);
   document.addEventListener('agent-render',update);
   connected();

@@ -25,14 +25,37 @@ check("type ET_DYN (PIE payload)", etype == 3)
 check("machine x86-64", machine == 62)
 phoff, = struct.unpack_from("<Q", data, 32)
 phentsize, phnum = struct.unpack_from("<HH", data, 54)
-types = [struct.unpack_from("<I", data, phoff + i * phentsize)[0] for i in range(phnum)]
+check("complete program header table", phentsize == 56 and phnum > 0 and phoff + phentsize * phnum <= len(data))
+headers = [struct.unpack_from("<IIQQQQQQ", data, phoff + i * phentsize) for i in range(phnum)]
+types = [h[0] for h in headers]
+loads = [h for h in headers if h[0] == 1]
+check("loadable segments fit in the ELF", loads and all(
+    filesz <= memsz and offset + filesz <= len(data)
+    for _, _, offset, _, _, filesz, memsz, _ in loads))
+# SDK PIEs may start at relative address zero. Verify the address is in
+# executable file-backed bytes, rather than rejecting zero itself.
+entry, = struct.unpack_from("<Q", data, 24)
+check("entry maps to executable code", any(
+    flags & 1 and vaddr <= entry < vaddr + filesz
+    for _, flags, _, vaddr, _, filesz, _, _ in loads))
 check("has PT_DYNAMIC", 2 in types)
 check("no PT_INTERP", 3 not in types)
 for marker in [b"PS5 AI Agent", b"api.anthropic.com", b"open.bigmodel.cn", b"BEGIN CERTIFICATE",
-               b"lanMode", b"Same subnet, no login",
-               b"name: ps5-app-localization", b"name: ps5-console-report", b"name: ps5-file-review", b"backupRevision", b"/api/workbuddy/config", b"/api/console/", b"fan_control.ini", b"<!doctype html>", b"/data/homebrew/ps5-ai-agent",
+               b"lanMode", b"Same subnet, no login", b"chat-agent.js", b"quick-chat.js", b"scePadReadState", b"sceSystemServiceLaunchWebBrowser", b"quick-chat.json", b"agentAccess", b"chatSend", b"chatApproval", b"ps5Tool", b"PS5 file assistant", b"sceSystemStateMgrEnterStandby", b"screenPreview", b"updateNow",
+               b"name: ps5-app-localization", b"name: ps5-console-report", b"name: ps5-file-review", b"backupRevision", b"/api/workbuddy/config", b"/api/console/", b"fan_control.ini", b"<!doctype html>", b"/data/ps5-ai-agent",
                b'"titleId": "AIAG03010"', b"/user/app/AIAG03010"]:
     check("embeds " + marker.decode(), marker in data)
+check("unified chat action entry", b"chatOperate" not in data)
+# The POSIX adapter is coupled to SDK v0.50. Refuse a changed stub layout
+# until the SDK errno convention is reviewed. The six wrappers and their
+# direct targets live in the same executable section.
+targets = set()
+for call in re.finditer(rb"\x55\xe8(.{4})\x5d\x73\x07\x89\xc7\xe9.{4}\xc3", data, re.S):
+    dest = call.start()+6+struct.unpack("<i",call[1])[0]
+    if data[dest:dest+3] == bytes.fromhex("48 c7 c0") and data[dest+7:dest+13] == bytes.fromhex("49 89 ca 0f 05 c3"):
+        targets.add(dest)
+check("six PS5 file error adapters match SDK v0.50 return convention",len(targets) == 6)
+check("no legacy project directory in ELF", b"/data/homebrew/ps5-ai-agent" not in data)
 root = Path(sys.argv[2])
 check("pinned WorkBuddy Cloud 0.1.4 browser SDK with notices",
       hashlib.sha256((root / "web/workbuddy-sdk.js").read_bytes()).hexdigest() ==
@@ -60,9 +83,11 @@ check("optional hardware readings do not require hard imports", bool(imports) an
 check("optional notification and language exports are resolved at runtime",
       all(sym in data and sym not in imports for sym in
           [b"sceKernelSendNotificationRequest", b"sceSystemServiceParamGetInt"]))
-check("installer lifecycle and optional title-specific registration",
-      {b"sceAppInstUtilInitialize",b"sceAppInstUtilTerminate",b"sceAppInstUtilAppInstallAll"} <= imports and
-      b"sceAppInstUtilAppInstallTitleDir" not in imports and b"Wudg3Xe3heE" in data)
+check("installer lifecycle resolved after startup", all(sym in data and sym not in imports for sym in
+      [b"sceAppInstUtilInitialize", b"sceAppInstUtilTerminate", b"sceAppInstUtilAppInstallAll"]) and
+      b"libSceIpmi.sprx" in data and b"Wudg3Xe3heE" in data)
+check("optional TLS relay does not gate startup", b"socketpair" not in imports and b"socketpair" in data)
+check("boot marker and entry notice", b"/boot.log" in data and b" START" in data)
 check("PS5 SDK random device fallback", b"/dev/random\0" in data and b"/dev/urandom\0" not in data)
 check("desktop mount simulation disabled", b"PS5_AI_AGENT_TEST_MOUNTS" not in data)
 for name in ["launcher/param.json","launcher/icon0.png"] + [
@@ -112,7 +137,10 @@ PY
 echo "DT_NEEDED: $(echo ${needed})"
 if grep -q '^libSceSystemService' <<<"$needed"; then fail "optional language module required"; fi
 pass "system language module remains optional"
-for lib in libkernel_web libSceLibcInternal libSceNet libSceAppInstUtil; do
+if grep -Eq '^libSce(Ipmi|AppInstUtil)' <<<"$needed"; then fail "Media code must not gate startup"; fi
+if grep -Eq '^libSce(Pad|UserService)' <<<"$needed"; then fail "shortcut must remain optional"; fi
+pass "Media modules absent from DT_NEEDED"
+for lib in libkernel_web libSceLibcInternal libSceNet; do
   grep -q "^${lib}" <<<"${needed}" || fail "missing DT_NEEDED ${lib}"
   pass "links ${lib}"
 done

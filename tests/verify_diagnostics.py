@@ -101,7 +101,7 @@ def check_api(data):
     assert report["assets"] == {"params": "embedded", "icon": "embedded"}
     assert report["errors"] == {"notification": 0, "launcher": 0, "lan": 0}
     stages = report["stages"]
-    assert [s["name"] for s in stages] == ["log", "platform", "local", "shortcut", "lan"]
+    assert [s["name"] for s in stages] == ["log", "platform", "local", "lan", "shortcut"]
     log = (data / "startup.log").read_text()
     for stage in stages:
         assert stage["code"] == 0 and stage["ms"] >= 0
@@ -223,7 +223,7 @@ def main():
                 if proc.poll() is not None:
                     raise AssertionError("Native server exited")
                 log = data / "startup.log"
-                if log.exists() and "Startup stage lan:" in log.read_text():
+                if log.exists() and "Startup stage shortcut:" in log.read_text():
                     break
                 time.sleep(.05)
             else:

@@ -38,15 +38,16 @@ def exercise(browser, data, lan):
     nav('models')
     el('provider').select_option('Claude')
     el('key').fill('invalid')
-    el('model').fill('fixture-model')
     el('testCatalog').click()
     expect(el('providerHealth')).to_contain_text('credentials')
     el('key').fill(native.KEY)
+    el('model').select_option('fixture-model')
     el('testCatalog').click()
     expect(el('providerHealth')).to_contain_text('model listed')
-    el('model').fill('model-not-in-catalog')
+    native.Provider.models.remove('fixture-model')
     el('testCatalog').click()
     expect(el('providerHealth')).to_contain_text('unlisted')
+    native.Provider.models.append('fixture-model')
     el('testModel').click()
     expect(el('providerHealth')).to_contain_text('Model responded')
     expect(el('providerHealth')).to_contain_text('ms')
@@ -55,11 +56,11 @@ def exercise(browser, data, lan):
     assert 'Answer the current question' in body['system'] and native.KEY not in str(body)
     print('PASS catalog authorization, listed and unlisted model, isolated generation probe, latency and fixed payload')
     for name,expected in [('busy','quota'),('claude-bad-part','incomplete')]:
-        el('model').fill(name)
+        el('model').select_option(name)
         el('testModel').click()
         expect(el('providerHealth')).to_contain_text(expected)
         assert native.KEY not in el('providerHealth').inner_text()
-    el('model').fill('fixture-model')
+    el('model').select_option('fixture-model')
     with pc.expect_response('**/api/profile/save'):
         el('saveProfile').click()
     expect(el('key')).to_have_value('')
@@ -70,12 +71,14 @@ def exercise(browser, data, lan):
     el('chatSend').click()
     expect(el('chatTranscript')).to_contain_text('开始')
     assert not (data/'memory.json').exists()
+    el('memoryToggle').click()
     el('memoryProject').fill('独立项目')
     el('memoryPreferences').fill('只用中文')
     el('memoryRemember').check()
     el('memorySave').click()
     expect(el('memoryStatus')).to_contain_text('Saved')
     assert 'private-unsaved' not in (data/'memory.json').read_text()
+    el('memoryToggle').click()
     el('chatMessage').fill('remember this')
     el('chatSend').click()
     expect(el('chatSend')).to_be_enabled()
@@ -95,6 +98,8 @@ def exercise(browser, data, lan):
     mobile('memory')
     expect(m('chatTranscript')).to_contain_text('include notes')
     expect(m('chatTranscript')).not_to_contain_text('private-unsaved')
+    m('memoryToggle').click()
+    el('memoryToggle').click()
     m('memoryProject').fill('项目二')
     m('memorySave').click()
     expect(m('memoryStatus')).to_contain_text('已保存')
@@ -181,6 +186,7 @@ def exercise(browser, data, lan):
 
 
 if __name__ == '__main__':
+    native.Provider.models = ['fixture-model','busy','claude-bad-part']
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         data = tmp/'data'

@@ -7,6 +7,10 @@
 #include "agent.h"
 #include "diagnostics.h"
 #include "policies.h"
+#include "quick.h"
+#ifdef __PROSPERO__
+#include "boot.h"
+#endif
 
 static _Atomic(const char *) local_state = "starting";
 static atomic_int resume_requested;
@@ -54,6 +58,11 @@ install_shortcut(void) {
 
 int
 main(void) {
+#ifdef __PROSPERO__
+  const char *stage;
+  int marker = boot_record(AGENT_DATA_DIR "/boot.log", "service", &stage);
+  platform_boot_notice(stage, marker);
+#endif
   signal(SIGPIPE, SIG_IGN);
   signal(SIGCONT, on_resume);
   diagnostics_begin();
@@ -61,6 +70,10 @@ main(void) {
   int log_code = log ? (errno ? errno : -1) : 0;
   if(log) startup_log(AGENT_NAME " " VERSION_TAG "\nStarting; startup.log unavailable (%d)", log_code);
   else startup_log(AGENT_NAME " " VERSION_TAG "\nStarting");
+#ifdef __PROSPERO__
+  startup_log("boot.log %s (errno %d)", stage, marker);
+  if(log_code) platform_boot_notice("startup.log", log_code);
+#endif
   diagnostics_stage(BOOT_LOG, log_code);
   startup_log("Checking previous instance");
   platform_init();
@@ -72,9 +85,8 @@ main(void) {
   /* The tile opens a fixed loopback URL. Never create a new shortcut to
    * an unrelated listener if that port already belongs to another app. */
   int pending_shortcut = local != 0;
-  if(!pending_shortcut) install_shortcut();
-  else startup_log("Deferring Media shortcut until local HTTP is ready");
-  /* The optional TLS setup must not gate the shortcut or wait on loopback. */
+  if(pending_shortcut) startup_log("Deferring Media shortcut until local HTTP is ready");
+  /* Start LAN independently of loopback before touching the Media modules. */
   startup_log("Checking LAN configuration");
   if(lan_start()) notify_localized(AGENT_NAME "\nLAN unavailable (%s) [%d]",
                                   AGENT_NAME "\n局域网不可用（%s）[%d]", lan_status(), lan_error_code());
@@ -83,7 +95,12 @@ main(void) {
     notify_localized(AGENT_NAME "\nLAN waiting, retrying in 5 seconds (%d)",
                      AGENT_NAME "\n局域网暂不可用，每 5 秒重试（%d）", lan_error_code());
   diagnostics_stage(BOOT_LAN, lan_error_code());
-  if(!local) local_ready();
+  if(!local) {
+    local_ready();
+    install_shortcut();
+  }
+  quick_start();
+  unsigned ticks = 0;
   for(;;) {
     /* As in ps5-signal, a wake may have no SIGCONT and the same address.
      * Check the sleep interval only, excluding potentially slow service work. */
@@ -94,18 +111,27 @@ main(void) {
     if(resumed || (before != (time_t)-1 && after != (time_t)-1 && after - before > 10)) {
       local_state = "retrying";
       policy_revoke_temporary();
+      quick_reset();
       startup_log("Refreshing listeners after %s", resumed ? "SIGCONT" : "clock gap");
       server_stop();
       lan_resume();
       local = 1;
     }
+    if(!local && server_needs_restart()) {
+      startup_log("Local HTTP health checks failed, restarting port " AGENT_PORT_STR);
+      local_state = "retrying";
+      server_stop();
+      local = 1;
+    }
     if(local && !(local = start_local(0))) {
+      local_ready();
       if(pending_shortcut) {
         install_shortcut();
         pending_shortcut = 0;
       }
-      local_ready();
     }
     if(monitor) lan_refresh();
+    if(++ticks % 60 == 0)
+      startup_log("Service tick %u · local %s · LAN %s",ticks,local_status(),lan_info().status);
   }
 }

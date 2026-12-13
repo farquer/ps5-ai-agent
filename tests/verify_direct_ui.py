@@ -112,7 +112,7 @@ def check_saved_profile(page):
     with page.expect_response("**/api/models") as models:
         page.locator("#sync").click()
     assert models.value.status == 200 and not models.value.request.post_data_json.get("key")
-    expect(page.locator('#catalogList option[value="fixture-model"]')).to_have_count(1)
+    expect(page.locator('#model option[value="fixture-model"]')).to_have_count(1)
     assert native.calls[-1][:3] == ("api.anthropic.com", "GET", "/v1/models")
     page.get_by_role("button", name="主机助手", exact=True).click()
     page.locator("#refreshTools").click()
@@ -125,16 +125,58 @@ def exercise(browser, tmp, cert):
     with running_host(tmp, data, cert) as origin:
         with phone(browser, origin) as page:
             expect(page.locator("#profileStatus")).to_have_text("尚无已保存的密钥")
-            page.locator("#model").fill("fixture-model")
-            page.locator("#key").fill(native.KEY)
+            with page.expect_response("**/api/models") as initial:
+                page.locator("#key").fill(native.KEY)
+            assert initial.value.ok
+            page.locator("#model").select_option("fixture-model")
             with page.expect_response("**/api/profile/save") as saved:
                 page.locator("#saveProfile").click()
             assert saved.value.status == 200 and native.KEY not in saved.value.text()
             expect(page.locator("#profileStatus")).to_have_text("服务端已保存密钥")
             expect(page.locator("#key")).to_have_value("")
-            assert not native.calls
+            assert len(native.calls)==1 and native.calls[0][1]=="GET"
+            native.calls.clear()
         print("PASS fresh mobile HTTP, no credentials, direct LAN status, disabled WorkBuddy and model save")
 
+        with phone(browser, origin) as page:
+            el = lambda name: page.locator("#"+name)
+            policy = "**/api/console/policy/get"
+            page.route(policy,lambda r:r.fulfill(status=503,json={"stage":"open"}))
+            page.reload()
+            expect(el("policyNotice")).to_contain_text("open")
+            page.get_by_role("button",name="模型管理",exact=True).click()
+            el("provider").select_option("Zhipu GLM")
+            el("key").fill(native.KEY)
+            with page.expect_response("**/api/profile/save") as saved:
+                el("saveProfile").click()
+            assert saved.value.status == 200 and native.KEY not in saved.value.text()
+            expect(el("key")).to_have_value("")
+            expect(el("profileStatus")).to_have_text("服务端已保存密钥")
+            assert (data/"providers/zhipu.json").stat().st_mode & 0o777 == 0o600
+            el("sync").click()
+            expect(el("catalogStatus")).to_contain_text("策略不可用")
+            assert not native.calls
+            page.unroute(policy)
+            with page.expect_response("**/api/models") as catalog:
+                el("sync").click()
+            assert catalog.value.ok and not catalog.value.request.post_data_json["key"]
+            assert native.calls[-1][:3] == ("open.bigmodel.cn","GET","/api/paas/v4/models")
+            el("model").select_option("fixture-model")
+            with page.expect_response("**/api/profile/save") as changed:
+                el("saveProfile").click()
+            assert changed.value.ok and not changed.value.request.post_data_json["key"]
+            assert json.loads((data/"providers/zhipu.json").read_text()) == {"key":native.KEY,"model":"fixture-model"}
+            page.route(policy,lambda r:r.fulfill(status=403))
+            el("sync").click()
+            expect(el("catalogStatus")).to_contain_text("拒绝读取策略")
+            assert len(native.calls)==1
+            page.unroute(policy)
+            page.route("**/api/models",lambda r:r.fulfill(status=502,body="Provider HTTP 404"))
+            el("sync").click()
+            expect(el("catalogStatus")).to_contain_text("未提供可用的模型列表")
+            expect(el("model")).to_have_value("fixture-model")
+            expect(el("profileStatus")).to_have_text("服务端已保存密钥")
+        print("PASS mobile GLM key-only save despite unavailable policy, retry without reload, model save, policy 403 and provider 404 distinguished")
         with phone(browser, origin) as page:
             check_saved_profile(page)
             page.locator("#createSample").click()
@@ -156,6 +198,14 @@ def exercise(browser, tmp, cert):
     with running_host(tmp, data, cert) as restarted:
         assert restarted == origin
         with phone(browser, restarted) as page:
+            page.locator("#provider").select_option("Zhipu GLM")
+            expect(page.locator("#model")).to_have_value("fixture-model")
+            expect(page.locator("#key")).to_have_value("")
+            page.locator("#testModel").click()
+            expect(page.locator("#providerHealth")).to_contain_text("模型已回复")
+            assert native.calls[-1][:3] == ("open.bigmodel.cn","POST","/api/paas/v4/chat/completions")
+        print("PASS GLM saved model and private key reused after restart on a fresh mobile browser")
+        with phone(browser, restarted) as page:
             check_saved_profile(page)
             page.locator("#consoleFiles").select_option(SAMPLE)
             page.locator("#openConsole").click()
@@ -175,7 +225,7 @@ if __name__ == "__main__":
         tmp = Path(work)
         cert, key = tmp / "provider.pem", tmp / "provider.key"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-                        "-subj", "/CN=fixture", "-addext", "subjectAltName=DNS:api.anthropic.com",
+                        "-subj", "/CN=fixture", "-addext", "subjectAltName=DNS:api.anthropic.com,DNS:open.bigmodel.cn",
                         "-keyout", key, "-out", cert], check=True, capture_output=True)
         with ThreadingHTTPServer(("127.0.0.1", 0), native.Proxy) as proxy:
             native.PROXY = proxy

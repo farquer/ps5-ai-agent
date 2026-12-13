@@ -82,6 +82,7 @@ def codex_response(model):
 
 
 class Provider(Quiet):
+    models = ["fixture-model"]
     protocol_version = "HTTP/1.1"
 
     def respond(self):
@@ -95,7 +96,7 @@ class Provider(Quiet):
         model = data.get("model")
         if model == "busy":
             status = 429
-        reply = {"data": [{"id": "fixture-model"}, {"id": ""}]}
+        reply = {"data": [{"id": name} for name in self.models] + [{"id": ""}]}
         if self.command == "POST":
             text = "title=开始 {player}"
             if self.path == "/v1/responses":

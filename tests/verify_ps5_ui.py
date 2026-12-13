@@ -72,7 +72,7 @@ def exercise(browser, lan, data):
     print("PASS PlayStation presentation with unavailable storage, clipboard, object URLs and AbortController, visible focus and scoped arrow navigation")
 
     nav("assistant").click()
-    el("refreshTools").click()
+    expect(el("readings")).to_contain_text("风扇占空比")
     el("createSample").click()
     expect(el("filename")).to_have_text("agent-sample.ini")
     path = data / "workspace/agent-sample.ini"
@@ -120,25 +120,22 @@ def exercise(browser, lan, data):
     print("PASS inline Markdown skill preview and install, sanitized JSON visible in-page with no browser download")
 
     nav("updates").click()
-    for id in ["updateSelect","updateFile","updateSave","updateCurrent","updatePrevious"]:
-        expect(el(id)).to_be_hidden()
+    expect(el("updates").locator("button:visible")).to_have_count(2)
+    expect(el("updateNow")).to_be_disabled()
     for i in [1, 2]:
         publish(i)
         el("check").click()
-        expect(el("updateFetch")).to_contain_text("v1.0."+str(i))
-        el("updateFetch").click()
-        expect(el("updateStage")).to_be_visible()
-        expect(el("updateSave")).to_be_hidden()
-        el("updateStage").click()
-        el("updateConfirm").click()
-        expect(el("updateNotice")).to_contain_text("已暂存")
+        expect(el("updateNotice")).to_contain_text("v1.0."+str(i))
+        el("updateNow").click()
+        expect(el("updateNotice")).to_contain_text("已核验并保存")
+        expect(el("updateNow")).to_be_disabled()
         stored = api("status")
         for slot, version in [("current", i), ("previous", i-1)]:
             if not version:
                 continue
             file = stored[slot]["file"]
             assert (data/"updates"/file).read_bytes() == sample(version)
-            expect(el("updateStorage")).to_contain_text("/data/homebrew/ps5-ai-agent/updates/"+file)
+            if slot=="current": expect(el("updateNotice")).to_contain_text("/data/ps5-ai-agent/updates/"+file)
     expect(el("updateCurrent")).to_be_hidden()
     expect(el("updatePrevious")).to_be_hidden()
     assert len(calls) == 6
@@ -151,7 +148,9 @@ def exercise(browser, lan, data):
     remote.locator('[data-page="skills"]').click()
     expect(remote.locator("#skillAccess")).to_contain_text("局域网")
     remote.locator('[data-page="updates"]').click()
-    expect(remote.locator("#updateStorage")).to_contain_text("v1.0.2")
+    remote.locator("#check").click()
+    expect(remote.locator("#updateNotice")).to_contain_text("媒体图标")
+    expect(remote.locator("#updateNow")).to_be_disabled()
     assert remote.evaluate("""async () => (await fetch('/api/console/updates/stage', {
       method:'POST',headers:{'Content-Type':'application/json'},body:'{"approved":true}'})).status""") == 403
     remote.close()
@@ -165,17 +164,18 @@ def exercise(browser, lan, data):
     phone.locator('[data-page="skills"]').click()
     expect(phone.locator('label[for="skillFile"]')).to_be_visible()
     phone.locator('[data-page="updates"]').click()
-    expect(phone.locator("#updateSelect")).to_be_visible()
+    expect(phone.locator("#updates button:visible")).to_have_count(2)
+    phone.locator("#check").click()
     with phone.expect_download() as download:
-        phone.locator("#updatePrevious").click()
-    assert download.value.path().read_bytes() == sample(1)
+        phone.locator("#updateNow").click()
+    assert download.value.path().read_bytes() == sample(2)
     phone.locator('[data-page="diagnostics"]').click()
     with phone.expect_download() as download:
         phone.locator("#diagExport").click()
     assert json.loads(download.value.path().read_text())["local"] == "ready"
     phone.close()
     assert not errors, errors
-    print("PASS ordinary LAN client retains browser file import, skill file picker, earlier release download and diagnostic JSON download")
+    print("PASS ordinary LAN client retains browser file import, skill file picker, verified new release download and diagnostic JSON download")
 
 
 def main():

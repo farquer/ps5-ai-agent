@@ -51,7 +51,7 @@ def exercise(browser,data):
         page.goto(LOCAL+"/")
         expect(el("device")).to_contain_text((ROOT/"VERSION").read_text().strip())
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        el("refreshTools").press("Enter")
+        expect(el("readings")).to_contain_text("风扇占空比")
         expect(el("createSample")).to_be_visible()
         el("createSample").press("Enter")
         sample = data/"workspace/agent-sample.ini"

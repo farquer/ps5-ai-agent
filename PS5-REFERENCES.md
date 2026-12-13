@@ -2,7 +2,14 @@
 
 [简体中文](#简体中文) · [Simulation and console checklist](SIMULATION-TESTS.md)
 
-This review targets `v0.5.0` on firmware 13.60. The numbers refer to the console checklist. Source links pin the reviewed commits. A hardware report belongs to its author, app, model and loader. **This ELF has not run on a PS5 here.** The SDK is the community payload SDK. Desktop tests exercise our code with local HTTP, fixture files, simulated PS5 calls and browser input.
+This review targets `v0.5.1` on firmware 13.60. The numbers refer to the console checklist. Source links pin the reviewed commits. A hardware report belongs to its author, app, model and loader. **This ELF has not run on a PS5 here.** The SDK is the community payload SDK. Desktop tests exercise our code with local HTTP, fixture files, simulated PS5 calls and browser input.
+
+## Agent actions in v0.5.1
+
+- The [SDK browser launcher](https://github.com/ps5-payload-dev/sdk/blob/4122b714c7e7a9449d403812b9d640bf7a55af3f/samples/browser/main.c#L44-L54) opens a URL. PS5SX2 shows [button masks](https://github.com/Swordpdf/PS5SX2/blob/6ca7271e90ae0b7907d602fdd2543ba1796edfb6/ps5/frontend/fe_ps5.cpp#L261-L273), [controller initialization](https://github.com/Swordpdf/PS5SX2/blob/6ca7271e90ae0b7907d602fdd2543ba1796edfb6/ps5/frontend/fe_ps5.cpp#L2334-L2339) and [reading the state](https://github.com/Swordpdf/PS5SX2/blob/6ca7271e90ae0b7907d602fdd2543ba1796edfb6/ps5/frontend/fe_ps5.cpp#L2876-L2884). These examples establish foreground usage only. Background polling while playing, browser activation, and game focus after closing require hardware tests.
+
+- The [SDK export](https://github.com/ps5-payload-dev/sdk/blob/4122b714c7e7a9449d403812b9d640bf7a55af3f/sce_stubs/libSceSystemService.c#L1970-L1972) and [SystemStateManager example](https://github.com/StonedModder/PS5-SystemStateManager/blob/a6b7cd6c5f53d78c964064876311d06f15a3488c/src/SystemStateManager.c#L35-L39) identify the standby entry point and argument. The service looks it up at runtime. The ABI test substitutes a stub and the desktop server declines real requests.
+- DevLoop describes [its 13.60 test scope](https://github.com/griches/PS5_DevLoop/blob/118000a73dc726f134ee5053b9b04d8bc4605556/README.md#L40-L43), [Create capture and HDR](https://github.com/griches/PS5_DevLoop/blob/118000a73dc726f134ee5053b9b04d8bc4605556/README.md#L94-L99), [capture paths](https://github.com/griches/PS5_DevLoop/blob/118000a73dc726f134ee5053b9b04d8bc4605556/payload/main.c#L112-L113) and [a busy direct capture call](https://github.com/griches/PS5_DevLoop/blob/118000a73dc726f134ee5053b9b04d8bc4605556/README.md#L120-L122). Here the user presses Create. We read a new JPEG or PNG under the photo root, preview it and keep the original. No virtual controller, gallery deletion, title hooks, video stream or HDR conversion. Console permissions and actual capture timing need a hardware test.
 
 ## Hardware reports by other projects
 
@@ -57,6 +64,8 @@ python3 tests/verify_usb.py --fan-source /tmp/ps5-fan-reference.c
 ```
 
 ## 简体中文
+
+上方的 v0.5.1 引用固定了待机接口的导出、调用参数，以及 DevLoop 在 13.60 上报告的截图路径和直接截图忙碌问题。本项目由用户按 Create 键，读取并预览新生成的 JPEG 或 PNG，保留相册原图。云端只能替代测试接口和相册目录，仍需实机验证待机、相册访问和截图时间。PS5SX2 与 SDK 示例提供了前台读取手柄和打开浏览器的依据。游戏中后台能否读取按键、浏览器能否启动以及返回游戏的焦点行为均待实测。
 
 本次按[实机清单](SIMULATION-TESTS.md)逐项追溯。上表所有源码链接固定到提交和行号，可用 `python3 tests/verify_references.py` 联网复核。校验通过只说明引用内容与审阅版本一致。**本项目仍待 PS5 13.60 实测。** 上游作者的实测范围如下。
 

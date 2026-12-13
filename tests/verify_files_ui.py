@@ -40,8 +40,10 @@ def exercise(page, data, app):
     expect(el("consoleTools")).to_be_visible()
     page.get_by_role("button", name="Models", exact=True).click()
     el("provider").select_option("Claude")
-    el("model").fill("fixture-model")
     el("key").fill(native.KEY)
+    el("model").select_option("fixture-model")
+    assert native.calls[-1][1]=="GET"
+    native.calls.clear()
     el("saveProfile").click()
     expect(el("profileStatus")).to_have_text("Key saved on server")
     files.click()

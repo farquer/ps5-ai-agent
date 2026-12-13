@@ -88,15 +88,16 @@ def check(browser, data, origin):
         expect(el("sync")).to_be_disabled()
         queue.extend([{**IDENTITY,"access_token":"offline-secret","refresh_token":"test-refresh",
                        "expires_in":3600},IDENTITY,IDENTITY])
+        queue.extend([IDENTITY,dict(object="list",data=[dict(id="demo",enabled=True)])])
         with page.expect_navigation(url=lambda link:link.startswith(origin+"/?provider="),wait_until="load"):
             el("saveProfile").click()
         expect(el("profileStatus")).to_contain_text("verified")
-        assert page.url==origin+"/" and not queue
+        assert page.url==origin+"/"
+        expect(el("model")).to_be_enabled()
+        assert not queue
         assert any(path=="/api/workbuddy/config" for path,body in local)
         print("PASS native private configuration to paired mobile UI, official SDK S256, simulated portal callback and session")
-        queue.extend([IDENTITY,dict(object="list",data=[dict(id="demo",enabled=True)])])
-        el("sync").click()
-        el("catalogList").select_option("demo")
+        el("model").select_option("demo")
         expect(el("model")).to_have_value("demo")
         nav("Assistant")
         el("refreshTools").click()

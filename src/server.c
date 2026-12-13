@@ -1,4 +1,8 @@
 #include <stdio.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <arpa/inet.h>
@@ -151,9 +155,68 @@ bind_http(unsigned short port, uint32_t ip, const char *origin, const struct lan
 
 /* The main thread owns the loopback listener for the life of the process. */
 static struct MHD_Daemon *local_http;
+static struct listener_health local_socket, local_response;
+
+/* Main thread only. Unsupported socket options do not trigger restart
+ * loops. Require two failures after a verified listening state. */
+int
+listener_lost(struct MHD_Daemon *daemon, struct listener_health *health) {
+  const union MHD_DaemonInfo *info = MHD_get_daemon_info(daemon,MHD_DAEMON_INFO_LISTEN_FD);
+  if(!info) return 0;
+  int listening = 0;
+  socklen_t len = sizeof(listening);
+  int err = getsockopt(info->listen_fd,SOL_SOCKET,SO_ACCEPTCONN,&listening,&len);
+  if(!err && listening) { health->verified = 1; health->failures = 0; }
+  else if(health->verified && (!err || errno == EBADF || errno == ENOTSOCK))
+    return ++health->failures >= 2;
+  else health->failures = 0;
+  return 0;
+}
+
+/* A listening socket alone cannot distinguish a stalled HTTP worker.
+ * Check only our fixed loopback URL. Never contact a provider or send data.
+ * A nonblocking probe caps the impact on LAN refresh and wake handling. */
+static int
+loopback_ready(void) {
+  static const char query[] = "GET /api/status HTTP/1.0\r\nHost: " AGENT_HOST ":" AGENT_PORT_STR "\r\n\r\n";
+  struct sockaddr_in address = {0};
+#if defined(__PROSPERO__) || defined(__APPLE__) || defined(__FreeBSD__)
+  address.sin_len = sizeof(address);
+#endif
+  address.sin_family = AF_INET;
+  address.sin_port = htons(AGENT_PORT);
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  int fd = socket(AF_INET,SOCK_STREAM,0);
+  if(fd < 0) return -1;
+  int ok = -1;
+  if(fcntl(fd,F_SETFL,O_NONBLOCK)) goto done;
+  ok = 0;
+  if(connect(fd,(struct sockaddr *)&address,sizeof(address)) && errno != EINPROGRESS) goto done;
+  struct pollfd p = { .fd = fd, .events = POLLOUT };
+  if(poll(&p,1,750) <= 0 || send(fd,query,sizeof(query)-1,0) != sizeof(query)-1) goto done;
+  p.events = POLLIN;
+  char buf[16];
+  if(poll(&p,1,750) > 0 && recv(fd,buf,sizeof(buf),0) > 0) ok = 1;
+done:
+  close(fd);
+  return ok;
+}
+
+int
+server_needs_restart(void) {
+  if(listener_lost(local_http,&local_socket)) return 1;
+  static unsigned ticks;
+  if(++ticks < 3) return 0;
+  ticks = 0;
+  int ok = loopback_ready();
+  if(ok > 0) { local_response.verified = 1; local_response.failures = 0; }
+  else if(!ok && local_response.verified) return ++local_response.failures >= 3;
+  return 0;
+}
 
 int
 server_start(unsigned short port) {
+  local_socket = local_response = (struct listener_health){0};
   local_http = bind_http(port, INADDR_LOOPBACK, "http://" AGENT_HOST ":" AGENT_PORT_STR, NULL);
   return local_http ? 0 : -1;
 }

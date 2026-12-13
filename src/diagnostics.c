@@ -14,7 +14,7 @@
 
 /* Only main records startup. Publish each immutable entry after its last write
  * so that a local request during initialization can return a partial report. */
-static const char *const names[] = {"log", "platform", "local", "shortcut", "lan"};
+static const char *const names[] = {"log", "platform", "local", "lan", "shortcut"};
 static struct {
   int64_t ms;
   int code;
@@ -127,7 +127,7 @@ report(cJSON *out, int local) {
   check_permissions(cJSON_AddObjectToObject(out, "permissions"));
   launcher_assets(cJSON_AddObjectToObject(out, "assets"));
   cJSON *events = cJSON_AddArrayToObject(out, "stages");
-  /* LAN can finish before the shortcut if another service holds loopback. */
+  /* The shortcut stage may still be pending while HTTP is available. */
   for(int i = 0; i < BOOT_COUNT; i++) {
     if(!stages[i].complete) continue;
     cJSON *event = cJSON_CreateObject();

@@ -40,7 +40,7 @@ def exercise(data):
         status = wait_for_lan(proc, 'ready')
         lan = status['lanUrl']
         first = post('policy/get')
-        assert first == dict(local=True, revision=0, allowAI=True, readOnly=False, access='once',
+        assert first == dict(local=True, revision=0, agentAccess="ask", allowAI=True, readOnly=False, access='once',
                              scope='all', directory='', grantSeconds=0, writable=True)
         assert not post('policy/get', origin=lan)['local']
         assert post('read', target, origin=lan)['text'] == 'start'
@@ -129,6 +129,8 @@ def exercise(data):
             wait_for_lan(proc,'ready')
             post('memory/get',code=503)
             post('policy/get',code=503)
+            for action in ['edit','models']:
+                post('/api/'+action,dict(provider='Zhipu GLM'),code=503)
             post('sample',{'approved':True},403)
         for name in ['memory.json','policy.json']:
             (root/name).unlink()

@@ -31,7 +31,7 @@ def main():
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1",
                    ASAN_OPTIONS=f"log_path={tree}/asan:detect_leaks=0",
                    UBSAN_OPTIONS=f"log_path={tree}/ubsan:halt_on_error=1")
-        for suite in ("native", "policies", "history", "chat_ui", "files_ui", "diagnostics"):
+        for suite in ("native", "policies", "history", "chat_ui", "chat_actions", "device_agent", "quick", "quick_bounds", "files_ui", "diagnostics"):
             result = subprocess.run([sys.executable, "-u", f"tests/verify_{suite}.py"], cwd=tree, env=env)
             reports = [*tree.glob("asan.*"), *tree.glob("ubsan.*")]
             if reports:

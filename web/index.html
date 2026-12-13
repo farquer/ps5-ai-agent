@@ -11,7 +11,7 @@
 <section id="assistant">
 <p id="consoleHint" data-t="consoleHint" hidden></p>
 <article id="consoleTools" hidden><h2 data-t="consoleTitle"></h2>
-<button id="refreshTools" data-t="refreshTools"></button>
+
 <div id="snapshot" hidden><p id="volumeInfo"></p><meter id="volumeUsage" min="0" max="1" hidden></meter><dl id="readings"></dl>
 <label for="consoleFiles" data-t="consoleFiles"></label>
 <select id="consoleFiles"></select>
@@ -20,7 +20,7 @@
 <button id="useReport" data-t="useReport"></button>
 <div id="samplePanel" hidden><p data-t="sampleHelp"></p>
 <button id="createSample" data-t="createSample"></button></div></div>
-<p id="toolMessage" role="status"></p></article>
+<p id="toolMessage" role="status"></p><button id="refreshTools" data-t="refreshTools"></button></article>
 <article id="browserImport"><h2 data-t="workspace"></h2><p data-t="intro"></p><label class="button" for="file" data-t="choose"></label><input id="file" type="file" accept="text/*,.json,.ini,.cfg,.md"></article>
 <article id="editor" hidden>
 <p id="filename" role="status"></p>
@@ -35,9 +35,20 @@
 <section id="memory" hidden></section>
 <section id="skills" hidden></section>
 <section id="diagnostics" hidden></section>
-<section id="updates" hidden><article id="updateManager" hidden></article><article><h2 data-t="project"></h2><p data-t="releaseInfo"></p><button id="check" data-t="check"></button><p id="release" role="status"></p></article><article><h2 data-t="catalog"></h2><p data-t="catalogInfo"></p></article></section>
+<section id="updates" hidden><article id="updateManager">
+<button id="check" data-t="check"></button>
+<button id="updateNow" class="primary" data-t="updateNow" disabled></button>
+<p id="updateNotice" role="status"></p></article></section>
 <section id="models" hidden><article><label for="provider" data-t="provider"></label><select id="provider"></select>
-<p id="providerInfo" hidden></p><label for="model" data-t="model"></label><input id="model" maxlength="120" autocomplete="off"><label for="key" data-t="key"></label><input type="password" autocomplete="off" id="key"><button id="saveProfile" data-t="saveProfile"></button> <button id="removeProfile" data-t="removeProfile"></button><p id="profileStatus" role="status"></p><button id="sync" data-t="sync"></button><select id="catalogList" aria-label="Model IDs" hidden></select><p id="keyInfo" data-t="modelInfo"></p>
+<p id="providerInfo" hidden></p>
+<label for="key" data-t="key"></label><input type="password" autocomplete="off" id="key">
+<p id="profileStatus" role="status"></p>
+<label for="model" data-t="model"></label><select id="model" disabled></select>
+<p id="catalogStatus" role="status"></p>
+<button id="saveProfile" class="primary" data-t="saveProfile"></button>
+<button id="sync" data-t="sync"></button>
+<button id="removeProfile" data-t="removeProfile"></button>
+<p id="keyInfo" data-t="modelInfo"></p>
 <p id="wbGuide" data-t="wbGuide" hidden></p></article>
 <article id="providerTest" hidden></article></section>
 <section id="settings" hidden>
@@ -54,6 +65,8 @@
 </article>
 <article><label for="theme" data-t="theme"></label><select id="theme"></select><label for="lang" data-t="language"></label><select id="lang"></select></article><article><h2 data-t="permissions"></h2><p data-t="permInfo"></p><button id="revoke" data-t="revoke"></button></article></section>
 <p id="notice" role="status"></p></main></div><script src="workbuddy-sdk.js"></script><script src="workbuddy.js"></script><script src="app.js"></script>
+<script src="chat-agent.js"></script>
+<script src="quick-chat.js"></script>
 <script src="agent-tools.js"></script>
 <script src="skill-center.js"></script>
 <script src="diagnostics.js"></script>

@@ -11,7 +11,7 @@
 | 测试内容 | 测试步骤 | 通过条件 | 实机结果 |
 |---|---|---|---|
 | 1. 加载与版本 | 核对 SHA-256，使用现有 Payload Manager 加载本包的 ELF 一次 | 看到 `PS5 AI Agent v0.4.2`、`Starting` 和 `Open http://127.0.0.1:3010`。也可通过日志确认程序是否已进入启动流程 | 待测 |
-| 2. 启动日志 | File Manager 打开 `/data/homebrew/ps5-ai-agent/startup.log` | 出现本次版本、`Local HTTP listening`、`Checking Media shortcut AIAG03010` 和注册结果。取得内网 IPv4 后应提示 `LAN: http://<主机IPv4>:3010` | 待测 |
+| 2. 启动日志 | File Manager 打开 `/data/ps5-ai-agent/startup.log` | 出现本次版本、`Local HTTP listening`、`Checking Media shortcut AIAG03010` 和注册结果。取得内网 IPv4 后应提示 `LAN: http://<主机IPv4>:3010` | 待测 |
 | 3. 媒体页入口 | 在「媒体」找「PS5 AI 助手」或「PS5 AI Agent」，用手柄打开 | 首页显示 PS5 和稳定版 `v0.4.2`，能切换页面。手柄焦点、文字输入、滚动和返回正常 | 待测 |
 | 4. 入口确认 | 在主机「设置 → 连接与启动状态」点状态 JSON。也可在本机浏览器访问 `http://127.0.0.1:3010/api/status` | `service=ps5-ai-agent`、`platform=PS5`、`version=v0.4.2`、`local=ready`、`shortcut=registered` 或之前已登记的 `shortcut=cached`。内网就绪时 `lanMode=direct`、`lan=ready`，`lanUrl` 为本机的内网 HTTP 地址 | 待测 |
 | 5. 纯本地改文件 | 读取主机状态和目录，点击「创建测试文件并打开」。已存在时选择 `workspace/agent-sample.ini`。将 `title=Start` 改为 `title=Test`，先拒绝再重新预览并批准 | 拒绝后磁盘不变，批准后重新打开文件可见 `Test`。无需模型、电脑或证书 | 待测 |
@@ -95,7 +95,7 @@
 | 19 | `embeds /api/console/` | 通过 |
 | 20 | `embeds fan_control.ini` | 通过 |
 | 21 | `embeds <!doctype html>` | 通过 |
-| 22 | `embeds /data/homebrew/ps5-ai-agent` | 通过 |
+| 22 | `embeds /data/ps5-ai-agent` | 通过 |
 | 23 | `embeds "titleId": "AIAG03010"` | 通过 |
 | 24 | `embeds /user/app/AIAG03010` | 通过 |
 | 25 | `pinned WorkBuddy Cloud 0.1.4 browser SDK with notices` | 通过 |

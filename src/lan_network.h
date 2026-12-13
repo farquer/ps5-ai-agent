@@ -13,6 +13,9 @@ struct lan_network {
 struct ifaddrs;
 int lan_choose_network(const struct ifaddrs *interfaces, struct lan_network *network);
 int lan_same_network(const struct lan_network *network, const struct sockaddr *peer, socklen_t size);
+struct MHD_Daemon;
+struct listener_health { int verified, failures; };
+int listener_lost(struct MHD_Daemon *daemon, struct listener_health *health);
 struct MHD_Daemon *server_for_lan(const char *origin, const struct lan_network *network);
 
 #endif

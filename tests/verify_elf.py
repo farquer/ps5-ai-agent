@@ -187,12 +187,12 @@ def browser_checks():
         nav("Models")
         el("provider").select_option("DeepSeek")
         el("key").fill(KEY)
-        el("model").fill("fixture-model")
+        el("model").select_option("fixture-model")
         el("saveProfile").click()
         expect(el("key")).to_have_value("")
         check("网页保存并清空输入框","Key saved on server",el("profileStatus").inner_text())
-        el("sync").click();expect(el("catalogList")).to_be_visible()
-        el("catalogList").select_option("fixture-model")
+        el("sync").click();expect(el("model")).to_be_visible()
+        el("model").select_option("fixture-model")
         check("目录选择模型","fixture-model",el("model").input_value())
         nav("Assistant")
         def upload(data):
@@ -219,10 +219,10 @@ def browser_checks():
         check("批准并核对副本",("edited-strings.txt","手动修改"),(d.suggested_filename,d.path().read_text()))
         nav("Updates")
         route="https://api.github.com/repos/farquer/ps5-ai-agent/releases/latest"
-        for status,expected in [(200,"v-fixture"),(404,"No public stable release found"),(500,"Check failed")]:
+        for status,expected in [(200,"v-fixture"),(404,"No stable release found."),(500,"Update request failed.")]:
             page.route(route,lambda r:r.fulfill(status=status,json={"tag_name":"v-fixture"}))
-            el("check").click();expect(el("release")).to_contain_text(expected)
-            check("发行版模拟响应 "+str(status),True,expected in el("release").inner_text())
+            el("check").click();expect(el("updateNotice")).to_contain_text(expected)
+            check("发行版模拟响应 "+str(status),True,expected in el("updateNotice").inner_text())
             page.unroute(route)
         nav("Settings");el("revoke").click();nav("Assistant")
         check("清除文件",True,el("editor").is_hidden())

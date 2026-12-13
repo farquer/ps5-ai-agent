@@ -143,7 +143,7 @@ def exercise(directory):
 
     def case(fs='exfat', fail='denied', expected=200, slot=7, scope='fan', proposal=NEW):
         root = Path(tempfile.mkdtemp(dir=directory))
-        project = root/"data/homebrew/ps5-ai-agent"
+        project = root/"data/ps5-ai-agent"
         (project/"workspace").mkdir(parents=True)
         (root/"mnt/usb0").mkdir(parents=True)
         if scope == 'fan':

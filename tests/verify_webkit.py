@@ -127,7 +127,7 @@ class Browser:
     def until(self, expression):
         wait(lambda: self.js(expression), expression)
 
-    def key(self, symbol):
+    def key(self, symbol, *others):
         # XTest sends real keyboard events to the focused WebKit widget in Xvfb.
         assert self.window.is_active() and self.view.has_focus()
         x = ctypes.CDLL("libX11.so.6")
@@ -136,10 +136,12 @@ class Browser:
         display = ctypes.c_void_p(x.XOpenDisplay(None))
         assert display
         try:
-            code = x.XKeysymToKeycode(display, symbol)
-            assert code
-            for pressed in (1, 0):
-                assert xt.XTestFakeKeyEvent(display, code, pressed, 0)
+            codes = [x.XKeysymToKeycode(display, key) for key in (symbol, *others)]
+            assert all(codes)
+            for code in codes:
+                assert xt.XTestFakeKeyEvent(display, code, 1, 0)
+            for code in reversed(codes):
+                assert xt.XTestFakeKeyEvent(display, code, 0, 0)
             x.XFlush(display)
         finally:
             x.XCloseDisplay(display)
@@ -179,18 +181,28 @@ def desktop(filename):
     view.navigate(keyboard=True)
     print("PASS WebKitGTK 1080p, zh-CN, dark system theme, storage disabled, Tab and Enter across eight pages")
     view.js("document.querySelector('nav button[data-page=settings]').click()")
+    view.until("!document.getElementById('quickSave').disabled")
+    view.js("document.getElementById('quickTest').focus()")
+    view.key(Gdk.KEY_Control_L, Gdk.KEY_Shift_L, Gdk.KEY_space)
+    view.until("document.activeElement.id==='chatMessage' && document.getElementById('memory').getAttribute('role')==='dialog'")
+    view.key(Gdk.KEY_Escape)
+    view.until("document.activeElement.id==='quickTest' && document.getElementById('quickShade').hidden")
+    print("PASS WebKitGTK PS5 user agent, X11 shortcut, chat focus and Escape restore settings with storage disabled")
     for key, value, prop, target in (("lang","en","lang","en"), ("theme","light","dataset.mode","light"),
                                      ("lang","system","lang","zh-CN"), ("theme","system","dataset.mode","dark")):
         view.js(f"(() => {{const el=document.getElementById('{key}'); el.value='{value}'; el.dispatchEvent(new Event('change'));}})()")
         view.until(f"document.documentElement.{prop} === '{target}'")
     view.js("document.querySelector('nav button[data-page=assistant]').click()")
-    view.enter("refreshTools")
+    # The initial scan disables refresh until both requests have finished.
+    view.until("!document.getElementById('snapshot').hidden && !document.getElementById('refreshTools').disabled")
     view.until(f"document.getElementById('consoleFiles').value === 'workspace/{FILE}'")
     view.enter("openConsole")
     view.until("document.getElementById('proposal').value === '语言=简体中文\\n'")
     view.js("document.getElementById('proposal').value='语言=中文\\n'")
     view.enter("review")
     view.until("document.activeElement.id === 'deny'")
+    view.key(Gdk.KEY_Control_L, Gdk.KEY_Shift_L, Gdk.KEY_space)
+    assert view.js("document.getElementById('quickShade').hidden && document.activeElement.id==='deny'")
     view.key(Gdk.KEY_Return)
     view.until("document.getElementById('approval').hidden")
     assert filename.read_bytes() == "语言=简体中文\r\n".encode()
@@ -228,7 +240,8 @@ def playstation_layout(filename):
     view.until("document.activeElement.id === 'diagJSON' && document.activeElement.parentNode.open")
     print("PASS desktop WebKitGTK with synthetic PlayStation UA, X11 arrows and Enter across eight pages, in-page diagnostics")
     view.js("document.querySelector('nav button[data-page=assistant]').click()")
-    view.enter("refreshTools")
+    # The initial scan disables refresh until both requests have finished.
+    view.until("!document.getElementById('snapshot').hidden && !document.getElementById('refreshTools').disabled")
     view.until(f"document.getElementById('consoleFiles').value === 'workspace/{FILE}'")
     view.enter("openConsole")
     view.until("document.getElementById('proposal').value === '语言=简体中文\\n'")

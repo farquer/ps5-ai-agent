@@ -196,6 +196,9 @@ async function main() {
     await assert.rejects(tab.api.request('edit',{...edit,...invalid}),/Check the model/);
   }
   assert.equal(tab.chats.length,4);
+  await tab.api.request('edit',{...edit,mode:'route'});
+  assert.match(tab.chats.at(-1).messages[0].content,/ps5Tool/);
+  pass('WorkBuddy routes live PS5 requests through the same Send control');
   pass('review and edit skill separation, unknown skills and invalid files rejected before sending');
 
   for (const stream of [[],[chunk({content:'partial'})],[chunk({content:'partial'},'length')],

@@ -75,3 +75,13 @@ f062379ab39627eb837d4584f93a826b3fee9f7ad20347bdb3a5805bc6a0e587  https://github
 f418527c92cfd3269df96f6fb732c8325b12f5d12507b58c23d52c1244397dac  https://github.com/MoonshotAI/kimi-cli/blob/9ab1286b8fe4e6bcd116949a27ce5e0ac3389c82/src/kimi_cli/auth/platforms.py#L76
 fbb7037033fd66da35315ddca740c36c359857201715eb1e211a36a229a06b0c  https://github.com/itsPLK/ps5-payload-manager/blob/f4f014e8a6b7cd33cdf552e38c4e236ebde27a3d/include/pldmgr.h#L4
 fd438303b1fc1540e35f8a68d98cfb2e98435a6e88dd8f1c06677dd4bdbac0c5  https://github.com/saawant12/ps5-ai-cli/blob/eb1d494f18a99adcedfd40cf45ba8af1eac18b61/README.md#L50-L64
+86001aadec4a3c8a677a86c3c9a98f8565e8e375c6f47e3591acbf3081a1f054  https://github.com/StonedModder/PS5-SystemStateManager/blob/a6b7cd6c5f53d78c964064876311d06f15a3488c/src/SystemStateManager.c#L35-L39
+95d243e0997392c67547acf40b5d5e83b444ddc554ddd60549fa12a8d9270dc0  https://github.com/griches/PS5_DevLoop/blob/118000a73dc726f134ee5053b9b04d8bc4605556/README.md#L120-L122
+6d98527ded2af3ead3092995d376cb512080671221d548b0b353f13bbdc0a676  https://github.com/griches/PS5_DevLoop/blob/118000a73dc726f134ee5053b9b04d8bc4605556/README.md#L40-L43
+8e678426862117b210dd4bba17aed878bd5ebc04697a5890dfa1b71d2c643099  https://github.com/griches/PS5_DevLoop/blob/118000a73dc726f134ee5053b9b04d8bc4605556/README.md#L94-L99
+715ac35a8bcf5fa46dc1aac66e65386455d954755bb223c7fb7c6c356d2b84da  https://github.com/griches/PS5_DevLoop/blob/118000a73dc726f134ee5053b9b04d8bc4605556/payload/main.c#L112-L113
+dd2c18166e681f250683cfecfb84f57df0db9f8e4640787543ef0f87c2699357  https://github.com/ps5-payload-dev/sdk/blob/4122b714c7e7a9449d403812b9d640bf7a55af3f/sce_stubs/libSceSystemService.c#L1970-L1972
+dec2f4371155b144b83a6eafdd1e52f0f5d620784e10d8f97d25c60eadcd513d  https://github.com/Swordpdf/PS5SX2/blob/6ca7271e90ae0b7907d602fdd2543ba1796edfb6/ps5/frontend/fe_ps5.cpp#L2334-L2339
+9eda4e8b7180427556952696dac7750fbbd9857056ea56315087bd9e00f2213e  https://github.com/Swordpdf/PS5SX2/blob/6ca7271e90ae0b7907d602fdd2543ba1796edfb6/ps5/frontend/fe_ps5.cpp#L261-L273
+6d6eec118c7c0022cdae93dfb0a5994291bbdc3302b257e1ba3c3f1f148f4851  https://github.com/Swordpdf/PS5SX2/blob/6ca7271e90ae0b7907d602fdd2543ba1796edfb6/ps5/frontend/fe_ps5.cpp#L2876-L2884
+926e359b4e0fc4b1a8684c63e2ab6c41d2850df84627dcfc1f2f4781263d2e76  https://github.com/ps5-payload-dev/sdk/blob/4122b714c7e7a9449d403812b9d640bf7a55af3f/samples/browser/main.c#L44-L54
