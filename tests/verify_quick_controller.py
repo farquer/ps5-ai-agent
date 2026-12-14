@@ -57,5 +57,41 @@ def browser_delivery(browser):
         print('PASS quick entry from console, models and settings, focused native handoff without relaunch')
 
 
+def dual_input(browser):
+    with sample(False) as (root,lan):
+        page=new_page(browser)
+        page.add_init_script("""window.chord=[[],[]];
+            Object.defineProperty(navigator,'getGamepads',{value:()=>window.chord.map((keys,index)=>({
+              index,id:'dual',mapping:'standard',connected:true,
+              buttons:Array.from({length:18},(_,i)=>({pressed:keys.includes(i)}))
+            }))});""")
+        page.goto(LOCAL)
+        expect(page.locator('#quickEntry')).to_be_visible()
+        page.wait_for_timeout(1700)
+        page.evaluate("window.chord=[[4],[5,3]]")
+        page.wait_for_timeout(910)
+        expect(page.locator('#quickShade')).to_be_hidden()
+        page.evaluate("window.chord=[[],[]]")
+        page.wait_for_timeout(220)
+        page.evaluate("window.chord=[[],[4,5,3]]")
+        expect(page.locator('#chatMessage')).to_be_focused()
+        page.evaluate("window.chord=[[],[]]")
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(400)
+        claims=[]
+        page.on('request',lambda req:claims.append(req.url) if req.url.endswith('/quick/claim') else None)
+        (root/'buttons').write_text('1c00')
+        page.evaluate("window.chord=[[4,5,3],[]]")
+        expect(page.locator('#chatMessage')).to_be_focused()
+        (root/'buttons').write_text('0')
+        page.evaluate("window.chord=[[],[]]")
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(2600)
+        expect(page.locator('#quickShade')).to_be_hidden()
+        assert len(claims)==1 and not (root/'browser').exists()
+        page.close()
+        print('PASS independent second pad, no split chord and single native/browser dispatch')
+
+
 if __name__=='__main__':
-    run(lambda browser:(controller(),browser_delivery(browser)))
+    run(lambda browser:(controller(),browser_delivery(browser),dual_input(browser)))

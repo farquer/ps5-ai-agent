@@ -30,7 +30,7 @@ static int64_t last_sample, guard_until;
 static int guard_started;
 static int (*front_user)(int32_t *);
 #endif
-static int64_t expires, foreground;
+static int64_t expires, foreground, chord_until;
 static unsigned epoch;
 static const char *state="inactive";
 
@@ -46,7 +46,7 @@ static int64_t millis(void) {
 static uint64_t sample_locked(int32_t *user) {
 #ifdef __PROSPERO__
   int32_t front=-1;
-  if(!guard_started || !front_user || front_user(&front)<0 || front<0) front=-1;
+  if(!guard_started || !front_user || front_user(&front)!=0 || front<0) front=-1;
   int64_t now=millis();
   if(now<0) front=-1;
   if(last_front!=front) identity_floor=++capture_generation;
@@ -137,7 +137,7 @@ static void clear_pending(void) {
 static void reset_locked(void) {
   clear_pending();
   epoch++;
-  foreground=0;
+  foreground=chord_until=0;
 }
 
 void quick_reset(void) {
@@ -176,6 +176,7 @@ static int request_locked(const char *tool,const cJSON *in,cJSON *out) {
     /* An already open local browser can handle the shortcut in-page. */
     if(!YES(prefs,"enabled")) return 409;
     foreground=now+3500;
+    cJSON_AddBoolToObject(out,"nativeChord",now<chord_until);
 #ifdef __PROSPERO__
     cJSON_AddStringToObject(out,"status",state);
 #endif
@@ -321,7 +322,7 @@ static void trigger(unsigned id,int rev,int attach,uint64_t session) {
   pthread_mutex_lock(&lock);
   int64_t now=millis();
   int identity=quick_capture_status(session);
-  if(identity!=200) rc=identity;
+  if(identity==409 || (attach && identity==412)) rc=identity;
   int revision=number(prefs,"revision");
   if(!valid_trigger(id,rev) || now<0 || rc==500 || rc==409 ||
      (rc==412 && attach ? !text_fallback(&event,revision) :
@@ -419,11 +420,21 @@ static void *monitor(void *unused) {
       continue;
     }
     set_state("watching");
-    if(pressed(&hold,pad.buttons,wanted,millis())) {
+    int64_t sample_time=millis();
+    int fired=pressed(&hold,pad.buttons,wanted,sample_time);
+    if(hold.since || fired) {
+      pthread_mutex_lock(&lock);
+      if(id==epoch) chord_until=sample_time+(fired ? 18000 : 400);
+      pthread_mutex_unlock(&lock);
+    }
+    if(fired) {
       uint64_t session=quick_capture_session(NULL);
       int32_t current;
-      if(session && quick_capture_session(&current)==session && current==owner)
+      if(session && quick_capture_session(&current) && current==owner && quick_capture_status(session)!=409)
         trigger(id,rev,attach,session);
+      pthread_mutex_lock(&lock);
+      if(id==epoch) chord_until=millis()+350;
+      pthread_mutex_unlock(&lock);
     }
     usleep(50000);
   }

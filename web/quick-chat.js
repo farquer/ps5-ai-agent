@@ -243,48 +243,57 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
   refresh();
 
   // Foreground fallback for standard browser gamepads. Never compete with the native reader.
-  let released=false, since=0, last=0, circle=false, padId='';
-  let candidate='';
-  async function gamepadOpen() {
-    if (candidate || quickOrigin || opening) return;
-    const start=padId;
-    candidate=start;
+  const pads=new Map();
+  let deciding=false;
+  async function gamepadOpen(id,pad) {
+    if (deciding || quickOrigin || opening) return;
+    deciding=true;
     try {
       if (mode==='browser') return await open();
-      for (let i=0;i<4 && !quickOrigin && !opening && candidate===padId;i++) {
+      // Let the native worker finish sampling first. A listening controller
+      // can be idle while a second pad is visible to the browser alone.
+      for (let i=0;i<3;i++) {
+        if (i) await sleep(120);
+        if (pads.get(id)!==pad || quickOrigin || opening) return;
         const data=await consoleRequest('quick/active');
-        if (candidate!==padId || quickOrigin || opening) return;
+        if (pads.get(id)!==pad || quickOrigin || opening) return;
         if (data.ticket) return await open(data.ticket,data.textOnly);
-        if (data.status!=='watching' && data.status!=='starting') return await open();
-        await sleep(120);
+        if (data.nativeChord) return;
+        if (data.status==='unavailable' || i===2) return await open();
       }
-    } catch(e) { /* Never replace an unverified native handoff with a new capture. */ }
-    finally { candidate=''; }
+    } catch(e) { /* Don't start another capture when the handoff is unknown. */ }
+    finally { deciding=false; }
   }
-  function reset() { released=false; since=last=0; circle=false; padId=''; }
-  window.addEventListener('blur',reset);
-  window.addEventListener('gamepaddisconnected',reset);
-  document.addEventListener('visibilitychange',reset);
+  function reset() { pads.clear(); }
+  for (const name of ['blur','gamepaddisconnected']) window.addEventListener(name,reset);
+  for (const name of ['visibilitychange','agent-permissions']) document.addEventListener(name,reset);
   setInterval(()=>{
     if (!settings || !settings.enabled || !agentEnabled() || !navigator.getGamepads || document.hidden ||
         !document.hasFocus() || (!quickOrigin && mode==='paused')) return reset();
-    let pad;
-    try { const pads=Array.from(navigator.getGamepads()).filter(p=>p && p.connected && p.mapping==='standard');
-      const held=p=>p.buttons.some(b=>b && b.pressed);
-      pad=pads.find(held) || pads.find(p=>padId.startsWith(p.index+'-')) || pads[0]; }
+    let list;
+    try { list=Array.from(navigator.getGamepads()); }
     catch(e) { return reset(); }
-    if (!pad) return reset();
-    const now=performance.now(), key=pad.index+'-'+pad.id+'-'+settings.revision;
-    if (now-last>350 || key!==padId) reset();
-    padId=key;
-    last=now;
-    const down=i=>pad.buttons[i] && pad.buttons[i].pressed;
-    if (quickOrigin && down(1) && !circle && released) quit();
-    circle=down(1);
+    const now=performance.now(), seen=new Set();
     const buttons=[4,5,{triangle:3,square:2,r3:11}[settings.chord]];
-    if (!buttons.some(down) && !circle) released=true;
-    if (!released || quickOrigin || !buttons.every(down) || pad.buttons.some((b,i)=>b.pressed && !buttons.includes(i))) since=0;
-    else if (!since) since=now;
-    else if (now-since>=700) { released=false; since=0; gamepadOpen(); }
+    for (const pad of list) {
+      if (!pad || !pad.connected || pad.mapping!=='standard') continue;
+      const id=pad.index+'-'+pad.id+'-'+settings.revision;
+      seen.add(id);
+      let h=pads.get(id);
+      if (!h || now<h.last || now-h.last>350) {
+        h={released:false,since:0,circle:false};
+        pads.set(id,h);
+      }
+      h.last=now;
+      const down=i=>pad.buttons[i] && pad.buttons[i].pressed;
+      if (quickOrigin && down(1) && !h.circle && h.released) quit();
+      h.circle=down(1);
+      if (!buttons.some(down) && !h.circle) h.released=true;
+      if (!h.released || quickOrigin || !buttons.every(down) ||
+          pad.buttons.some((b,i)=>b && b.pressed && !buttons.includes(i))) h.since=0;
+      else if (!h.since) h.since=now;
+      else if (now-h.since>=700) { h.released=false; h.since=0; gamepadOpen(id,h); }
+    }
+    for (const id of pads.keys()) if (!seen.has(id)) pads.delete(id);
   },60);
 };
