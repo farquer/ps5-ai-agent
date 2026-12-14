@@ -1,0 +1,12 @@
+28:static _Atomic uint64_t identity_floor=1;
+30:int quick_capture_status(uint64_t session) {
+32:  if(!session || !current || session<identity_floor) return 409;
+36:static int text_fallback(cJSON **event,int revision) {
+132:  identity_floor=++capture_generation;
+146:    int identity=pending_session ? quick_capture_status(pending_session) : 200;
+153:       !text_fallback(&pending,number(prefs,"revision"))) {
+286:    identity_floor=++capture_generation;
+417:      int identity=quick_capture_status(session);
+421:      identity=quick_capture_status(session);
+436:    rc=quick_capture_status(session);
+443:  if(rc==412 ? !text_fallback(&event,revision) :
