@@ -20,6 +20,16 @@ static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static cJSON *prefs, *pending;
 static char nonce[33];
 static int pending_policy;
+static uint64_t pending_session;
+static pthread_mutex_t identity_lock=PTHREAD_MUTEX_INITIALIZER;
+static uint64_t capture_generation=1, identity_floor=1;
+#ifdef __PROSPERO__
+#include <dlfcn.h>
+static int32_t last_front=-1;
+static int64_t last_sample, guard_until;
+static int guard_started;
+static int (*front_user)(int32_t *);
+#endif
 static int64_t expires, foreground;
 static unsigned epoch;
 static const char *state="inactive";
@@ -28,6 +38,56 @@ static int64_t millis(void) {
   struct timespec ts;
   if(clock_gettime(CLOCK_MONOTONIC,&ts)) return -1;
   return (int64_t)ts.tv_sec*1000+ts.tv_nsec/1000000;
+}
+
+/* A foreground change (even A -> B -> A) invalidates the whole request.
+ * A missed observation only invalidates the picture. Never keep a picture
+ * across a gap just because the next account number happens to match. */
+static uint64_t sample_locked(int32_t *user) {
+#ifdef __PROSPERO__
+  int32_t front=-1;
+  if(!guard_started || !front_user || front_user(&front)<0 || front<0) front=-1;
+  int64_t now=millis();
+  if(now<0) front=-1;
+  if(last_front!=front) identity_floor=++capture_generation;
+  else if(last_sample && (now<last_sample || now-last_sample>40)) ++capture_generation;
+  last_sample=now;
+  last_front=front;
+  if(user) *user=front;
+  if(front<0) return 0;
+#else
+  (void)user;
+#endif
+  return capture_generation;
+}
+
+uint64_t quick_capture_session(int32_t *user) {
+  pthread_mutex_lock(&identity_lock);
+  uint64_t session=sample_locked(user);
+#ifdef __PROSPERO__
+  if(!user) guard_until=last_sample+65000;
+#endif
+  pthread_mutex_unlock(&identity_lock);
+  return session;
+}
+
+int quick_capture_status(uint64_t session) {
+  pthread_mutex_lock(&identity_lock);
+  uint64_t current=sample_locked(NULL);
+#ifdef __PROSPERO__
+  if(session && session==current) guard_until=last_sample+65000;
+#endif
+  int status=!current || !session || session<identity_floor ? 409 : session==current ? 200 : 412;
+  pthread_mutex_unlock(&identity_lock);
+  return status;
+}
+
+static int text_fallback(cJSON **event,int revision) {
+  cJSON_Delete(*event);
+  *event=cJSON_CreateObject();
+  startup_log("Quick chat: account observation gap, screenshot dropped, text only");
+  return *event && cJSON_AddNumberToObject(*event,"code",412) &&
+         cJSON_AddNumberToObject(*event,"revision",revision);
 }
 
 static int number(const cJSON *obj, const char *key) {
@@ -69,6 +129,7 @@ static int load(void) {
 static void clear_pending(void) {
   cJSON_Delete(pending);
   pending=NULL;
+  pending_session=0;
   nonce[0]=0;
   expires=0;
 }
@@ -81,6 +142,9 @@ static void reset_locked(void) {
 
 void quick_reset(void) {
   pthread_mutex_lock(&lock);
+  pthread_mutex_lock(&identity_lock);
+  identity_floor=++capture_generation;
+  pthread_mutex_unlock(&identity_lock);
   reset_locked();
   pthread_mutex_unlock(&lock);
 }
@@ -93,7 +157,16 @@ static int request_locked(const char *tool,const cJSON *in,cJSON *out) {
   if(!strcmp(tool,"claim")) {
     const char *ticket=STR(in,"ticket");
     if(!pending || !ticket || strcmp(ticket,nonce) || number(in,"policyRevision")!=pending_policy) return 409;
-    if(!saved_destination(prefs)) { clear_pending(); return 409; }
+    int identity=pending_session ? quick_capture_status(pending_session) : 200;
+    if(identity==409 || !saved_destination(prefs) || millis()>=expires ||
+       pending_policy!=policy_quick_revision()) { clear_pending(); return 409; }
+    if(pending_session && FIELD(pending,"data")) {
+      if(identity==200)
+        identity=device_bind_preview(pending,STR(prefs,"provider"),STR(prefs,"model"),pending_policy,pending_session);
+      if(identity==412) {
+        if(!text_fallback(&pending,number(prefs,"revision"))) { clear_pending(); return 500; }
+      } else if(identity!=200) { clear_pending(); return identity; }
+    }
     if(!cJSON_AddItemToObject(out,"event",pending)) return 500;
     pending=NULL;
     clear_pending();
@@ -106,7 +179,11 @@ static int request_locked(const char *tool,const cJSON *in,cJSON *out) {
 #ifdef __PROSPERO__
     cJSON_AddStringToObject(out,"status",state);
 #endif
-    if(pending) cJSON_AddStringToObject(out,"ticket",nonce);
+    if(pending) {
+      cJSON_AddStringToObject(out,"ticket",nonce);
+      cJSON_AddBoolToObject(out,"textOnly",!FIELD(pending,"data") ||
+        (pending_session && quick_capture_status(pending_session)!=200));
+    }
     return 200;
   }
   if(!strcmp(tool,"set")) {
@@ -148,9 +225,8 @@ int quick_request(const char *tool,const cJSON *in,cJSON *out,int local) {
 /* Ordinary pad reads only. The foreground title keeps its controller. All
  * three modules are optional and resolved after the HTTP server is ready. */
 static struct {
-  void *usr, *pad, *sys;
-  int (*init_user)(void *);
-  int (*user)(int32_t *);
+  void *pad, *sys;
+  int (*get)(int32_t,uint32_t,uint32_t);
   int (*init_pad)(void);
   int (*open)(int32_t,int32_t,int32_t,const void *);
   int (*read)(int32_t,void *);
@@ -158,19 +234,43 @@ static struct {
   int (*browser)(const char *,void *);
 } api;
 
+/* The guard continues sampling even while the controller worker is
+ * waiting for Create, a slow gallery scan, or the browser. */
+static void *guard(void *unused) {
+  (void)unused;
+  void *usr=NULL;
+  for(;;) {
+    if(!front_user) {
+      if(!usr) usr=dlopen("libSceUserService.sprx",RTLD_NOW|RTLD_LOCAL);
+      int (*init)(void *)=usr ? dlsym(usr,"sceUserServiceInitialize") : NULL;
+      int (*reader)(int32_t *)=usr ? dlsym(usr,"sceUserServiceGetForegroundUser") : NULL;
+      if(!reader) { usleep(500000); continue; }
+      if(init) init(NULL);
+      pthread_mutex_lock(&identity_lock);
+      front_user=reader;
+      guard_started=1;
+      pthread_mutex_unlock(&identity_lock);
+    }
+    pthread_mutex_lock(&identity_lock);
+    int active=millis()<guard_until;
+    if(active) sample_locked(NULL);
+    pthread_mutex_unlock(&identity_lock);
+    usleep(active ? 10000 : 20000);
+  }
+  return NULL;
+}
+
 static int resolve(void) {
-  if(!api.usr) api.usr=dlopen("libSceUserService.sprx",RTLD_NOW|RTLD_LOCAL);
   if(!api.pad) api.pad=dlopen("libScePad.sprx",RTLD_NOW|RTLD_LOCAL);
   if(!api.sys) api.sys=dlopen("libSceSystemService.sprx",RTLD_NOW|RTLD_LOCAL);
-  if(!api.usr || !api.pad || !api.sys) return 0;
-  api.init_user=dlsym(api.usr,"sceUserServiceInitialize");
-  api.user=dlsym(api.usr,"sceUserServiceGetInitialUser");
+  if(api.sys) api.browser=dlsym(api.sys,"sceSystemServiceLaunchWebBrowser");
+  if(!api.pad) return 0;
   api.init_pad=dlsym(api.pad,"scePadInit");
+  api.get=dlsym(api.pad,"scePadGetHandle");
   api.open=dlsym(api.pad,"scePadOpen");
   api.read=dlsym(api.pad,"scePadReadState");
   api.close=dlsym(api.pad,"scePadClose");
-  api.browser=dlsym(api.sys,"sceSystemServiceLaunchWebBrowser");
-  return api.init_user && api.user && api.init_pad && api.open && api.read && api.close && api.browser;
+  return (api.get || (api.open && api.close)) && api.read;
 }
 
 struct hold { int released; int64_t since, last; };
@@ -192,22 +292,27 @@ static int valid_trigger(unsigned id,int rev) {
 
 /* Called by one worker. Never hold lock while reading the gallery, waiting
  * for Create, opening a system UI, or notifying the user. */
-static void trigger(unsigned id,int rev,int attach) {
+static void trigger(unsigned id,int rev,int attach,uint64_t session) {
   cJSON *event=cJSON_CreateObject();
   if(!event) return;
-  int rc=0;
+  int rc=0, reserved=0;
   if(attach) {
     struct timespec start;
     int64_t t=millis();
     if(t<0 || clock_gettime(CLOCK_REALTIME,&start) || start.tv_sec<=0) goto done;
-    notify_localized("Quick chat: hold Create within 12 seconds","快捷对话：请在 12 秒内长按 Create 截图");
-    for(int i=0;i<16;i++) {
+    reserved=device_reserve_quick();
+    if(!reserved) rc=423;
+    else notify_localized("Quick chat: hold Create within 12 seconds","快捷对话：请在 12 秒内长按 Create 截图");
+    for(int i=0;reserved && i<16;i++) {
       usleep(750000);
       pthread_mutex_lock(&lock);
       int ok=valid_trigger(id,rev);
       pthread_mutex_unlock(&lock);
       int64_t n=millis();
-      if(!ok || n<t || n-t>14000 || time(NULL)-start.tv_sec>15) goto done;
+      if(!ok) goto done;
+      if(n<t || n-t>14000 || time(NULL)-start.tv_sec>15) { rc=408; break; }
+      rc=quick_capture_status(session);
+      if(rc!=200) break;
       rc=device_fresh_image(start,event);
       if(rc!=200 || FIELD(event,"data")) break;
     }
@@ -215,14 +320,18 @@ static void trigger(unsigned id,int rev,int attach) {
   }
   pthread_mutex_lock(&lock);
   int64_t now=millis();
-  if(!valid_trigger(id,rev) || now<0 || rc==500 ||
-     !cJSON_AddNumberToObject(event,"code",rc) ||
-     !cJSON_AddNumberToObject(event,"revision",number(prefs,"revision"))) {
+  int identity=quick_capture_status(session);
+  if(identity!=200) rc=identity;
+  int revision=number(prefs,"revision");
+  if(!valid_trigger(id,rev) || now<0 || rc==500 || rc==409 ||
+     (rc==412 && attach ? !text_fallback(&event,revision) :
+     (!cJSON_AddNumberToObject(event,"code",rc) || !cJSON_AddNumberToObject(event,"revision",revision)))) {
     pthread_mutex_unlock(&lock);
     goto done;
   }
   clear_pending();
   pending=event;
+  pending_session=session;
   event=NULL;
   pending_policy=rev;
   expires=now+45000;
@@ -231,20 +340,21 @@ static void trigger(unsigned id,int rev,int attach) {
   snprintf(url,sizeof(url),"http://" AGENT_HOST ":" AGENT_PORT_STR "/#quick-%s",nonce);
   int active=foreground>now;
   pthread_mutex_unlock(&lock);
-  /* An app may lose focus between its heartbeat and the button press.
-   * Allow one polling round before falling back to the browser. */
+  if(reserved) { device_release_quick(); reserved=0; }
   if(active) {
     usleep(900000);
     usleep(900000);
-    pthread_mutex_lock(&lock);
-    active=!pending || !valid_trigger(id,rev) || foreground>now+3500;
-    pthread_mutex_unlock(&lock);
   }
-  if(!active && api.browser(url,NULL)) {
+  pthread_mutex_lock(&lock);
+  int launch=pending && valid_trigger(id,rev) && quick_capture_status(session)!=409 &&
+    (!active || foreground<=now+3500);
+  pthread_mutex_unlock(&lock);
+  if(launch && (!api.browser || api.browser(url,NULL)<0)) {
     startup_log("Quick chat: system browser launch failed");
     notify_localized("Quick chat: open the Media shortcut","快捷对话：请从媒体图标打开助手");
   }
 done:
+  if(reserved) device_release_quick();
   cJSON_Delete(event);
 }
 
@@ -257,7 +367,8 @@ static void set_state(const char *value) {
 
 static void *monitor(void *unused) {
   (void)unused;
-  int handle=-1;
+  int handle=-1, owned=0, previous_rev=-1;
+  int32_t owner=-1;
   unsigned previous=0;
   struct hold hold={0};
   for(;;) {
@@ -270,37 +381,50 @@ static void *monitor(void *unused) {
     int rev=enabled ? policy_quick_revision() : -1;
     if(pending && (millis()>=expires || pending_policy!=rev)) clear_pending();
     pthread_mutex_unlock(&lock);
-    if(previous!=id || rev<0 || strcmp(local_status(),"ready")) {
-      if(handle>=0) api.close(handle);
+    int32_t user=-1;
+    if(rev>=0 && !strcmp(local_status(),"ready")) quick_capture_session(&user);
+    if(previous!=id || previous_rev!=rev || owner!=user || user<0) {
+      if(handle>=0 && owned) api.close(handle);
       handle=-1;
       hold=(struct hold){0};
       previous=id;
-      if(rev<0 || strcmp(local_status(),"ready")) {
-        set_state(enabled ? "paused" : "inactive");
-        sleep(1);
-        continue;
-      }
+      previous_rev=rev;
+      owner=user;
+    }
+    if(user<0) {
+      set_state(!enabled ? "inactive" : rev<0 ? "paused" : "unavailable");
+      usleep(250000);
+      continue;
     }
     if(handle<0) {
-      int32_t user=-1;
-      if(!resolve()) { set_state("unavailable"); sleep(5); continue; }
-      api.init_user(NULL);
-      api.init_pad();
-      if(api.user(&user) || user<0 || (handle=api.open(user,0,0,NULL))<0) {
-        set_state("unavailable"); sleep(5); continue;
-      }
+      if(!resolve()) { set_state("unavailable"); usleep(500000); continue; }
+      if(api.init_pad) api.init_pad();
+      /* An existing handle belongs to its opener. Never close it. */
+      handle=api.get ? api.get(user,0,0) : -1;
+      owned=handle<0;
+      if(owned && api.open && api.close) handle=api.open(user,0,0,NULL);
+      if(handle<0) { set_state("unavailable"); usleep(500000); continue; }
     }
-    struct { uint32_t buttons; unsigned char rest[508]; } pad={0};
-    if(api.read(handle,&pad)) {
-      api.close(handle);
+    /* Standard pad prefix in the pinned public pad declaration. */
+    _Alignas(16) struct {
+      uint32_t buttons;
+      unsigned char axes_motion_touch[72], connected, rest[435];
+    } pad={0};
+    if(api.read(handle,&pad)<0 || !pad.connected) {
+      if(owned) api.close(handle);
       handle=-1;
       hold=(struct hold){0};
       set_state("unavailable");
-      sleep(2);
+      usleep(500000);
       continue;
     }
     set_state("watching");
-    if(pressed(&hold,pad.buttons,wanted,millis())) trigger(id,rev,attach);
+    if(pressed(&hold,pad.buttons,wanted,millis())) {
+      uint64_t session=quick_capture_session(NULL);
+      int32_t current;
+      if(session && quick_capture_session(&current)==session && current==owner)
+        trigger(id,rev,attach,session);
+    }
     usleep(50000);
   }
   return NULL;
@@ -308,6 +432,8 @@ static void *monitor(void *unused) {
 
 void quick_start(void) {
   pthread_t thread;
+  if(!pthread_create(&thread,NULL,guard,NULL)) pthread_detach(thread);
+  else { set_state("unavailable"); return; }
   if(!pthread_create(&thread,NULL,monitor,NULL)) pthread_detach(thread);
   else set_state("unavailable");
 }
