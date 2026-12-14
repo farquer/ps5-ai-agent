@@ -54,6 +54,16 @@ jobs:
       - name: Paired HTTPS regression tests
         run: python3 tests/verify_lan.py
 
+      - name: Controller and screenshot regressions
+        run: |
+          python3 -m venv "$RUNNER_TEMP/quick-tests"
+          source "$RUNNER_TEMP/quick-tests/bin/activate"
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+          export CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; print(sync_playwright().start().chromium.executable_path)')"
+          make test-quick
+          python tests/verify_device_agent.py
+
       - name: Upload workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

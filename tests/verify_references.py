@@ -8,7 +8,7 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCK = ROOT / "tests" / "reference-lines.sha256"
-LINK = re.compile(r"https://github.com/([\w.-]+/[\w.-]+)/blob/([0-9a-f]{40})/([\w./-]+)#L(\d+)(?:-L(\d+))?")
+LINK = re.compile(r"https://github.com/([\w.-]+/[\w.-]+)/blob/([0-9a-f]{40})/((?:[\w./-]|%20)+)#L(\d+)(?:-L(\d+))?")
 
 
 def references(text):

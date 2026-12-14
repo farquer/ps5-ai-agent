@@ -85,3 +85,8 @@ dec2f4371155b144b83a6eafdd1e52f0f5d620784e10d8f97d25c60eadcd513d  https://github
 9eda4e8b7180427556952696dac7750fbbd9857056ea56315087bd9e00f2213e  https://github.com/Swordpdf/PS5SX2/blob/6ca7271e90ae0b7907d602fdd2543ba1796edfb6/ps5/frontend/fe_ps5.cpp#L261-L273
 6d6eec118c7c0022cdae93dfb0a5994291bbdc3302b257e1ba3c3f1f148f4851  https://github.com/Swordpdf/PS5SX2/blob/6ca7271e90ae0b7907d602fdd2543ba1796edfb6/ps5/frontend/fe_ps5.cpp#L2876-L2884
 926e359b4e0fc4b1a8684c63e2ab6c41d2850df84627dcfc1f2f4781263d2e76  https://github.com/ps5-payload-dev/sdk/blob/4122b714c7e7a9449d403812b9d640bf7a55af3f/samples/browser/main.c#L44-L54
+69071216d04a37fb71fbd0aeefa6845f6a6eb88e43d7c91efbb030c28c166d8b  https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/include/pad.hpp#L9-L41
+78a689dab85aca863a85e75650c5134af6466bc6bde146823b511a21c6342c15  https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/include/pad.hpp#L145-L149
+828b35de12641c9238d18a41e8f8eff867ae998e71646676d0a6d576337b1887  https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/include/pad.hpp#L44-L104
+902a812d21731fe89f150e95e32e049a8a2eea014d875a2e338c2c159a6e6a58  https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/source/main.cpp#L194-L201
+9f24614229f0cbbf206a5bc5257f3af6e72e9e5263940bdad7cc765756d2a42c  https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/blob/0a1aaf9dd4a92695538bdeb09fb056d06dd11725/include/orbis/Pad.h#L23-L32

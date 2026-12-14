@@ -8,6 +8,8 @@ PS5 AI Agent is a bilingual file and status assistant built for PS5. The native 
 
 Load **`ps5-ai-agent.elf`** for normal use. If the service does not start, see [startup checks and the optional diagnostic ELF](STARTUP-CHECK.md).
 
+**Recovery branch · v0.5.2-dev.5.** This branch reconstructs the shortcut and capture changes from saved test code, source excerpts and the v0.5.1 baseline. Build this branch to test them. The stable release below predates the recovery.
+
 **[Download v0.5.1](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.1)** and its matching SHA-256 file. This release targets PS5 13.60. Console testing is pending. See the [v0.5.0 simulation report and device checklist](SIMULATION-TESTS.md) and [earlier v0.4.2 results](CONSOLE-TESTS.md).
 
 ## Run on the PS5
@@ -59,7 +61,11 @@ The agent can discover existing UTF-8 text and configuration files up to 64 KiB 
 3. Inside the assistant, use **Ctrl + Shift + Space** or **Open quick chat**. In-page capture uses the normal 45 s Create prompt. Press **Esc**, **Close** or ○ when the browser reports a standard gamepad to dismiss the window. Closing clears the preview. Return to the game using PS5 controls.
 4. The floating panel is inside the assistant. From a game the payload can request the PS5 system browser at `127.0.0.1:3010` if ordinary controller reads work in the background. The game can still receive those buttons. Background delivery, launch, focus return and the capture timing on 13.60 require hardware verification. There is no game overlay or silent screen recording. If the chord is unavailable, open the assistant from Media, or on a phone choose **＋** before taking the screenshot with Create.
 
-For a targeted check after installing the test dependencies below, run `make host && python3 tests/verify_quick.py` with port 3010 free. The script links a separate PS5 input and browser fixture with the native host and uses a temporary gallery and HTTPS model. The fixture is excluded from the PS5 ELF.
+The listener follows the foreground user. It reuses an existing controller handle when available. After changing users or reconnecting the controller, release the chord before trying again. If the same account takes too long to verify during capture, the image is discarded and the text window can still open. An observed account change, sign-out or resume invalidates the old request.
+
+Only one active request waits for Create. A second request can take over after 8 seconds without polling. Each preview has a one-use proof tied to the exact bytes, model, provider, permission revision and local or LAN interface. A proof expires after 60 seconds without a successful check. If cancellation is unconfirmed, leave the page open for retries. Closing sends a best-effort cancellation. No retry carries the picture or API key. Direct LAN mode still trusts all clients on the subnet.
+
+For a targeted check after installing the test dependencies below, run `make test-quick` with port 3010 free. The script links a separate PS5 input and browser fixture with the native host and uses a temporary gallery and HTTPS model. The fixture is excluded from the PS5 ELF.
 
 ### First local edit and recovery
 
@@ -77,7 +83,7 @@ On the console, choose **Assistant → Create and open test file**. The last but
 
 Check `/data/ps5-ai-agent/startup.log` **before restarting**. On a writable volume, the preceding private log is kept as `startup.previous.log`. The log records the version, HTTP bind result, LAN address and Media registration. If missing, check the loader result, checksum and data directory access. A busy loopback port is retried every five seconds. Provider TLS is initialized when a model request needs it. The LAN listener retries independently of the local UI.
 
-- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.5.1`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
+- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.5.2-dev.5`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
 - The root should return HTTP 200. Even unknown routes carry `X-PS5-AI-Agent` in this build. A 404 alone cannot identify which server or path answered the v0.4.1 request.
 - `local=retrying` means the listener could not bind. Initial Media registration waits for loopback 3010. If another service owns that address, a previous tile could open that service. Confirm the service ID before entering any key. For `shortcut=failed`, look for the installer result in the log. `launcher.registered` only records an earlier success. If you can open the loopback UI and the tile is missing, use **Diagnostics** to review the launcher and confirm a retry for `AIAG03010`. A single-title installer may be unavailable. When the loopback UI is inaccessible, remove only the `launcher.registered` receipt from this project's data directory and reload to request registration again.
 - Only for optional WorkBuddy HTTPS, `key_permissions` means check the private file and mode. `certificate_ip_mismatch` means the address differs from the certificate. For `key_mismatch` or `client_ca_invalid` recheck the complete matching set. For `certificate_time` check the console clock and certificate dates. For `bind` check the assigned IP and port availability.
@@ -323,6 +329,8 @@ PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进�
 
 正常使用请加载 **`ps5-ai-agent.elf`**。若无法启动，请看[启动排查与独立诊断 ELF](STARTUP-CHECK.md#简体中文)。
 
+**恢复分支 · v0.5.2-dev.5**。在 v0.5.1 基础上，依据找回的测试、代码片段和需求重建快捷对话和截图流程。测试这些更改请使用本分支构建的 ELF。下方正式版未包含本次恢复。
+
 **[下载 v0.5.1 正式版](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.1)** 和同一发行页的 SHA-256 校验文件。本版面向 PS5 13.60，实机验收待完成。[PS5 实现依据与逐项限制](PS5-REFERENCES.md#简体中文) · [v0.5.0 模拟验证和实机清单](SIMULATION-TESTS.md) · [v0.4.2 历史记录](CONSOLE-TESTS.md)
 
 ### 在 PS5 上运行
@@ -376,7 +384,11 @@ PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进�
 3. 在助手页面内也能按 **Ctrl + Shift + 空格** 或点「打开快捷对话」。页面内调用截图时使用常规的 45 秒 Create 提示。按 **Esc**、点「关闭」或在浏览器支持标准手柄时按 ○ 关闭浮窗，清除预览。使用 PS5 系统操作返回游戏。
 4. 浮窗位于助手页面内。游戏中若系统允许后台读取手柄，程序会请求打开 PS5 系统浏览器中的 `127.0.0.1:3010`。游戏也可能响应同一组按键。13.60 上的后台按键、浏览器唤起、返回焦点与截图时序都需实机验证。没有游戏画面叠加层或静默录屏。若游戏中无法触发，可以从媒体图标打开助手，或在手机对话页先点「＋」，再在 PS5 上按 Create 截图。
 
-安装下文测试依赖并释放 3010 端口后，运行 `make host && python3 tests/verify_quick.py` 单测此功能。该测试单独链接手柄和浏览器模拟接口，使用临时相册与 HTTPS 模型服务，模拟接口不会编入 PS5 ELF。
+监听会跟随前台用户，优先复用已有手柄句柄。换用户或重连手柄后请先松开全部组合键，再重新按住。截图时如果同一账号检查耗时过长，程序丢弃图片，仍可打开文字对话。检测到换号、退出登录或待机恢复时，旧请求失效。
+
+同一时间只允许一项请求等候 Create。停止轮询 8 秒后，其他请求可以接手。每张预览的凭证只能使用一次，绑定图片内容、供应商、模型、权限版本以及本机或局域网入口。连续 60 秒未成功校验后凭证失效。断网取消时若提示主机尚未确认，请保持页面打开以便重试。关闭页面时会尝试撤销，但无法保证送达。重试请求不带截图和密钥。局域网直连仍信任同一子网的所有设备。
+
+安装下文测试依赖并释放 3010 端口后，运行 `make test-quick` 单测此功能。该测试单独链接手柄和浏览器模拟接口，使用临时相册与 HTTPS 模型服务，模拟接口不会编入 PS5 ELF。
 
 ### 在主机上验证首次写回和恢复
 
@@ -394,7 +406,7 @@ PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进�
 
 重新加载前先保留 `/data/ps5-ai-agent/startup.log`。目录可写时会保留上一份私有日志 `startup.previous.log`。新日志记录版本、HTTP 监听、局域网地址和媒体入口注册结果。无日志时核对加载器结果、校验和及数据目录权限。本机端口绑定失败每 5 秒重试。模型 TLS 按需初始化。局域网监听和本机页面独立重试。
 
-- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.5.1`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
+- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.5.2-dev.5`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
 - 首页应返回 HTTP 200。这个版本即使遇到未知路径也会附带 `X-PS5-AI-Agent` 响应头。仅凭 v0.4.1 的 404 无法判断当时响应的是哪个服务和路径。
 - `local=retrying` 表示本机监听失败。在成功监听回环 3010 前不新登记图标。旧图标仍可能打开占用该地址的其他服务，输入密钥前请核对服务标识。`shortcut=failed` 时检查日志中的注册错误码。`launcher.registered` 只表示曾登记成功。如果可以打开本机页面，进入「诊断」确认重试登记本项目的 `AIAG03010` 图标。系统可能不提供单应用登记接口。如果本机页面也打不开，可以只删除本项目目录下的 `launcher.registered` 回执，再重新加载。
 - 仅限可选的 WorkBuddy HTTPS 模式。`key_permissions` 时检查私钥文件及权限。`certificate_ip_mismatch` 时核对证书和 IP。`key_mismatch`、`client_ca_invalid` 时核对五个配对文件是否齐全并来自同一批。`certificate_time` 时检查主机时间与证书有效期。`bind` 时检查主机网卡地址和端口占用。
