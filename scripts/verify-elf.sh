@@ -41,7 +41,7 @@ check("entry maps to executable code", any(
 check("has PT_DYNAMIC", 2 in types)
 check("no PT_INTERP", 3 not in types)
 for marker in [b"PS5 AI Agent", b"api.anthropic.com", b"open.bigmodel.cn", b"BEGIN CERTIFICATE",
-               b"lanMode", b"Same subnet, no login", b"chat-agent.js", b"quick-chat.js", b"scePadReadState", b"sceSystemServiceLaunchWebBrowser", b"quick-chat.json", b"agentAccess", b"chatSend", b"chatApproval", b"ps5Tool", b"PS5 file assistant", b"sceSystemStateMgrEnterStandby", b"screenPreview", b"updateNow",
+               b"lanMode", b"Same subnet, no login", b"chat-agent.js", b"quick-chat.js", b"sceUserServiceGetForegroundUser", b"scePadGetHandle", b"scePadReadState", b"captureCancelStatus", b"device/check", b"sceSystemServiceLaunchWebBrowser", b"quick-chat.json", b"agentAccess", b"chatSend", b"chatApproval", b"ps5Tool", b"PS5 file assistant", b"sceSystemStateMgrEnterStandby", b"screenPreview", b"updateNow",
                b"name: ps5-app-localization", b"name: ps5-console-report", b"name: ps5-file-review", b"backupRevision", b"/api/workbuddy/config", b"/api/console/", b"fan_control.ini", b"<!doctype html>", b"/data/ps5-ai-agent",
                b'"titleId": "AIAG03010"', b"/user/app/AIAG03010"]:
     check("embeds " + marker.decode(), marker in data)

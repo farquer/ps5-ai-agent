@@ -13,6 +13,9 @@
 #include <dlfcn.h>
 #endif
 #include <mbedtls/base64.h>
+#include <mbedtls/sha256.h>
+#include <pthread.h>
+#include "quick.h"
 #include "device.h"
 #include "diagnostics.h"
 #include "console.h"
@@ -87,8 +90,130 @@ standby(void) {
 static struct {
   char token[33], provider[64], model[129];
   struct timespec start, deadline;
-  int revision;
+  int revision, local;
+  uint64_t session;
+  int64_t lease;
 } capture;
+static int quick_busy;
+static pthread_mutex_t capture_lock=PTHREAD_MUTEX_INITIALIZER;
+
+static int64_t ticks(void) {
+  struct timespec now;
+  if(clock_gettime(CLOCK_MONOTONIC,&now)) return -1;
+  return (int64_t)now.tv_sec*1000+now.tv_nsec/1000000;
+}
+
+static int owner_active(int64_t now) {
+  return capture.token[0] && now<capture.lease && capture.revision==policy_quick_revision() &&
+         quick_capture_status(capture.session)!=409;
+}
+
+int device_reserve_quick(void) {
+  pthread_mutex_lock(&capture_lock);
+  int64_t now=ticks();
+  int available=now>=0 && !quick_busy && !owner_active(now);
+  if(available) { quick_busy=1; capture.token[0]=0; }
+  pthread_mutex_unlock(&capture_lock);
+  return available;
+}
+
+void device_release_quick(void) {
+  pthread_mutex_lock(&capture_lock);
+  quick_busy=0;
+  pthread_mutex_unlock(&capture_lock);
+}
+
+struct preview {
+  char proof[33],ticket[33],provider[64],model[129];
+  unsigned char hash[32];
+  int revision,local;
+  int64_t expires;
+  uint64_t session;
+};
+static struct preview previews[8];
+
+static void random_token(char *buf) {
+  for(int i=0;i<4;i++) snprintf(buf+i*8,9,"%08x",arc4random());
+}
+
+static int digest(const char *mime,const char *data,unsigned char hash[32]) {
+  mbedtls_sha256_context ctx;
+  mbedtls_sha256_init(&ctx);
+  int failed=mbedtls_sha256_starts(&ctx,0) ||
+    (mime && (mbedtls_sha256_update(&ctx,(const unsigned char *)"data:",5) ||
+              mbedtls_sha256_update(&ctx,(const unsigned char *)mime,strlen(mime)) ||
+              mbedtls_sha256_update(&ctx,(const unsigned char *)";base64,",8))) ||
+    mbedtls_sha256_update(&ctx,(const unsigned char *)data,strlen(data)) ||
+    mbedtls_sha256_finish(&ctx,hash);
+  mbedtls_sha256_free(&ctx);
+  return failed;
+}
+
+/* Keep only a short-lived digest. A ticket may revoke a delivered image
+ * when the preview response and a cancel cross on the wire. */
+static int bind_locked(cJSON *out,const char *provider,const char *model,int rev,uint64_t session,
+                       int local,const char *ticket) {
+  struct preview *slot=NULL;
+  int64_t now=ticks();
+  if(now<0) return 503;
+  for(size_t i=0;i<8;i++) {
+    struct preview *v=previews+i;
+    if(!v->proof[0] || v->expires<=now || v->revision!=rev) { slot=v; break; }
+  }
+  if(!slot) return 423;
+  struct preview next={.session=session,.revision=rev,.local=local,.expires=now+60000};
+  if(digest(STRING(out,"mime"),STRING(out,"data"),next.hash)) return 500;
+  int status=quick_capture_status(session);
+  if(status!=200 || policy_quick_revision()!=rev) return status==200 ? 409 : status;
+  random_token(next.proof);
+  strcpy(next.provider,provider);
+  strcpy(next.model,model);
+  if(ticket) strcpy(next.ticket,ticket);
+  if(!cJSON_AddStringToObject(out,"proof",next.proof)) return 500;
+  *slot=next;
+  return 200;
+}
+
+int device_bind_preview(cJSON *out,const char *provider,const char *model,int rev,uint64_t session) {
+  pthread_mutex_lock(&capture_lock);
+  int rc=bind_locked(out,provider,model,rev,session,1,NULL);
+  pthread_mutex_unlock(&capture_lock);
+  return rc;
+}
+
+static int preview_locked(const cJSON *in,int local,int cancel,int consume) {
+  const char *proof=STRING(in,"proof"), *ticket=STRING(in,"ticket");
+  const char *provider=STRING(in,"provider"), *model=STRING(in,"model");
+  if(!provider || !model || !FIELD(in,"policyRevision")) return 409;
+  for(size_t i=0;i<8;i++) {
+    struct preview *v=previews+i;
+    if(!v->proof[0] || v->local!=local || v->revision!=FIELD(in,"policyRevision")->valueint ||
+       strcmp(v->provider,provider) || strcmp(v->model,model)) continue;
+    if(proof ? strcmp(proof,v->proof) : (!cancel || !ticket || !*ticket || strcmp(ticket,v->ticket))) continue;
+    int status=200;
+    if(!cancel) {
+      if(consume) {
+        unsigned char hash[32];
+        const char *image=STRING(in,"image");
+        if(!image || digest(NULL,image,hash) || memcmp(hash,v->hash,32)) return 409;
+      }
+      status=quick_capture_status(v->session);
+      int64_t now=ticks();
+      if(now<0 || now>=v->expires || policy_quick_revision()!=v->revision) status=409;
+      else if(status==200 && !consume) v->expires=now+60000;
+    }
+    if(cancel || consume || status!=200) memset(v,0,sizeof(*v));
+    return status;
+  }
+  return 409;
+}
+
+int device_consume_preview(const cJSON *in,int local) {
+  pthread_mutex_lock(&capture_lock);
+  int rc=preview_locked(in,local,0,1);
+  pthread_mutex_unlock(&capture_lock);
+  return rc;
+}
 
 static struct timespec
 modified(const struct stat *st) {
@@ -108,7 +233,7 @@ compare_time(struct timespec a, struct timespec b) {
 struct latest {
   struct timespec start;
   struct timespec now;
-  int fd, unsupported;
+  int fd, unsupported, incomplete, tied, found;
   unsigned entries;
   struct stat st;
 };
@@ -116,33 +241,42 @@ struct latest {
 static void
 scan(int dir, unsigned depth, struct latest *best) {
   DIR *list=fdopendir(dir);
-  if(!list) { close(dir); return; }
+  if(!list) { best->incomplete=1; close(dir); return; }
   struct dirent *e;
-  while(best->entries<8192 && (e=readdir(list))) {
+  while(!best->incomplete) {
+    errno=0;
+    e=readdir(list);
+    if(!e) { if(errno) best->incomplete=1; break; }
+    if(best->entries>=8192) { best->incomplete=1; break; }
     if(e->d_name[0]=='.') continue;
     best->entries++;
     struct stat st;
-    if(fstatat(dir,e->d_name,&st,AT_SYMLINK_NOFOLLOW)) continue;
-    if(S_ISDIR(st.st_mode) && depth<6) {
+    if(fstatat(dir,e->d_name,&st,AT_SYMLINK_NOFOLLOW)) { best->incomplete=1; break; }
+    if(S_ISDIR(st.st_mode)) {
+      if(depth>=6) { best->incomplete=1; break; }
       int sub=openat(dir,e->d_name,DIR_FLAGS);
-      if(sub>=0) scan(sub,depth+1,best);
+      if(sub>=0) scan(sub,depth+1,best); else best->incomplete=1;
       continue;
     }
     const char *ext=strrchr(e->d_name,'.');
     if(!ext || !S_ISREG(st.st_mode) || st.st_nlink!=1 || compare_time(modified(&st),best->start)<=0 ||
-       compare_time(modified(&st),best->now)>0 || st.st_size<16 || strcasestr(e->d_name,"thumb")) continue;
-    if(!strcasecmp(ext,".jxr")) best->unsupported=415;
-    if(strcasecmp(ext,".jpg") && strcasecmp(ext,".jpeg") && strcasecmp(ext,".png")) continue;
-    if(st.st_size>MAX_IMAGE) { best->unsupported=413; continue; }
-    if(best->fd>=0) {
+       compare_time(modified(&st),best->now)>0 || strcasestr(e->d_name,"thumb")) continue;
+    int hdr=!strcasecmp(ext,".jxr");
+    if(!hdr && strcasecmp(ext,".jpg") && strcasecmp(ext,".jpeg") && strcasecmp(ext,".png")) continue;
+    if(best->found) {
       int order=compare_time(modified(&best->st),modified(&st));
-      if(order>0 || (!order && best->st.st_size>=st.st_size)) continue;
+      if(order>0) continue;
+      if(!order) { best->tied=1; continue; }
     }
-    int fd=openat(dir,e->d_name,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
-    if(fd<0) continue;
     if(best->fd>=0) close(best->fd);
-    best->fd=fd;
+    best->fd=-1;
+    best->found=1;
+    best->tied=0;
     best->st=st;
+    best->unsupported=hdr ? 415 : st.st_size>MAX_IMAGE ? 413 : 0;
+    if(best->unsupported || st.st_size<16) continue;
+    best->fd=openat(dir,e->d_name,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    if(best->fd<0) best->incomplete=1;
   }
   closedir(list);
 }
@@ -165,6 +299,10 @@ device_fresh_image(struct timespec start, cJSON *out) {
   struct latest best={.start=start,.fd=-1};
   if(clock_gettime(CLOCK_REALTIME,&best.now)) { close(fd); return 503; }
   scan(fd,0,&best);
+  if(best.incomplete || best.tied) {
+    if(best.fd>=0) close(best.fd);
+    return best.incomplete ? 507 : 422;
+  }
   if(best.fd<0) return best.unsupported ? best.unsupported : 200;
   struct stat st;
   size_t bytes=(size_t)best.st.st_size, used=0;
@@ -195,15 +333,26 @@ device_fresh_image(struct timespec start, cJSON *out) {
 }
 
 static int
-capture_action(const char *tool, const cJSON *in, cJSON *out) {
+capture_action(const char *tool, const cJSON *in, cJSON *out,int local) {
   const char *provider=STRING(in,"provider"), *model=STRING(in,"model");
   if(!device_vision(provider,model)) return 415;
   int rev=FIELD(in,"policyRevision")->valueint;
   struct timespec now;
   if(clock_gettime(CLOCK_MONOTONIC,&now)) return 503;
+  int64_t ms=ticks();
+  if(ms<0) return 503;
+  if(!strcmp(tool,"check")) return preview_locked(in,local,0,0);
+  if(!strcmp(tool,"cancel") && (STRING(in,"proof") || !capture.token[0] ||
+     !STRING(in,"ticket") || strcmp(STRING(in,"ticket"),capture.token))) return preview_locked(in,local,1,0);
   if(!strcmp(tool,"capture")) {
     if(!cJSON_IsTrue(FIELD(in,"approved"))) return 403;
-    for(int i=0;i<4;i++) snprintf(capture.token+i*8,9,"%08x",arc4random());
+    if(quick_busy || owner_active(ms)) return 423;
+    capture.token[0]=0;
+    capture.session=quick_capture_session(NULL);
+    if(!capture.session) return 412;
+    capture.local=local;
+    capture.lease=ms+8000;
+    random_token(capture.token);
     strcpy(capture.provider,provider);
     strcpy(capture.model,model);
     capture.revision=rev;
@@ -216,11 +365,18 @@ capture_action(const char *tool, const cJSON *in, cJSON *out) {
     return cJSON_AddStringToObject(out,"ticket",capture.token) ? 200 : 500;
   }
   const char *ticket=STRING(in,"ticket");
-  if(!ticket || !*ticket || strcmp(ticket,capture.token) || rev!=capture.revision ||
+  if(!ticket || !*ticket || local!=capture.local || strcmp(ticket,capture.token) || rev!=capture.revision ||
      compare_time(now,capture.deadline)>=0 || strcmp(provider,capture.provider) || strcmp(model,capture.model)) return 409;
   if(!strcmp(tool,"cancel")) { capture.token[0]=0; return 200; }
-  int rc=device_fresh_image(capture.start,out);
-  if(FIELD(out,"data")) capture.token[0]=0;
+  int rc=quick_capture_status(capture.session);
+  if(rc==200) rc=device_fresh_image(capture.start,out);
+  if(rc==200) rc=quick_capture_status(capture.session);
+  if(rc==200 && FIELD(out,"data")) {
+    if(clock_gettime(CLOCK_MONOTONIC,&now) || compare_time(now,capture.deadline)>=0) rc=409;
+    else rc=bind_locked(out,provider,model,rev,capture.session,local,ticket);
+  }
+  if(FIELD(out,"data") || rc==409 || rc==412) capture.token[0]=0;
+  else capture.lease=ms+8000;
   return rc;
 }
 
@@ -243,8 +399,11 @@ device_request(const char *tool,const cJSON *in,cJSON *out,int local) {
         cJSON_AddBoolToObject(out,"requested",1);
       }
     }
-  } else if(!strcmp(tool,"capture") || !strcmp(tool,"preview") || !strcmp(tool,"cancel"))
-    status=capture_action(tool,in,out);
+  } else if(!strcmp(tool,"capture") || !strcmp(tool,"preview") || !strcmp(tool,"cancel") || !strcmp(tool,"check")) {
+    pthread_mutex_lock(&capture_lock);
+    status=capture_action(tool,in,out,local);
+    pthread_mutex_unlock(&capture_lock);
+  }
   console_unlock();
   return status;
 }

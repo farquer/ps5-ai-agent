@@ -488,6 +488,10 @@ api_handle(const char *path, const char *method, const char *host, const char *o
     if(responses) endpoint = "/responses";
     else if(edit) endpoint = p->style == STYLE_ANTHROPIC ? "/messages" : "/chat/completions";
     snprintf(url, sizeof(url), "%s%s", p->base_path, endpoint);
+    if(*image && edit) {
+      int status=device_consume_preview(in,!strcmp(allowed_origin,"http://" AGENT_HOST ":" AGENT_PORT_STR));
+      if(status!=200) { reply_text(out,status,"Screenshot expired or changed"); goto done; }
+    }
     if(https_request(p->host, edit ? "POST" : "GET", url, headers, payload, payload ? strlen(payload) : 0, &result)) {
       reply_text(out, 502, "Provider unavailable");
       goto done;

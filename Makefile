@@ -4,7 +4,7 @@ HOST_BIN    := dist/ps5-ai-agent-host
 PYTHON      ?= python3
 HOST_CC     ?= cc
 
-ifeq ($(filter host test-host test-integration test-reliability test-sanitize fetch clean,$(MAKECMDGOALS)),)
+ifeq ($(filter host test-quick test-host test-integration test-reliability test-sanitize fetch clean,$(MAKECMDGOALS)),)
   ifndef PS5_PAYLOAD_SDK
     $(error PS5_PAYLOAD_SDK is undefined)
   endif
@@ -107,8 +107,7 @@ test-integration: test-host
 	$(PYTHON) tests/verify_chat_ui.py
 	$(PYTHON) tests/verify_chat_actions.py
 	$(PYTHON) tests/verify_device_agent.py
-	$(PYTHON) tests/verify_quick.py
-	$(PYTHON) tests/verify_quick_bounds.py
+	$(MAKE) test-quick
 	$(PYTHON) tests/verify_history.py
 	$(PYTHON) tests/verify_files_ui.py
 	$(PYTHON) tests/verify_skills.py
@@ -116,6 +115,16 @@ test-integration: test-host
 	$(PYTHON) tests/verify_updates.py
 	$(PYTHON) tests/verify_ps5_ui.py
 	$(PYTHON) tests/verify_usb.py
+
+.PHONY: test-quick
+test-quick: $(HOST_BIN)
+	$(PYTHON) tests/verify_quick_bounds.py
+	$(PYTHON) tests/verify_quick.py
+	$(PYTHON) tests/verify_quick_controller.py
+	$(PYTHON) tests/verify_quick_regressions.py
+	$(PYTHON) tests/verify_capture_sessions.py
+	$(PYTHON) tests/verify_capture_lifecycle.py
+	$(PYTHON) tests/verify_capture_recovery.py
 
 test-sanitize: $(HOST_BIN)
 	$(PYTHON) tests/verify_sanitized.py

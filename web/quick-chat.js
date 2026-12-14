@@ -1,6 +1,8 @@
 'use strict';
 window.installQuickChat = function({tr,native,add,field,select,status,bar,message,response,
     agentEnabled,ready,busy,blocked,policy,armScreen,discard}) {
+  const entry=add(document.querySelector('header'),'button','quickEntry','快捷对话','Quick chat');
+  entry.hidden=true;
   const panel = add($('settings'),'article','quickSettings');
   add(panel,'h2','','快捷对话','Quick chat');
   add(panel,'p','','助手页面按 Ctrl + Shift + 空格打开，Esc 或 ○ 关闭。游戏中能否响应手柄并打开系统浏览器，取决于主机。','In the assistant, press Ctrl + Shift + Space to open and Esc or ○ to close. Controller access and browser launch during games depend on the console.');
@@ -27,6 +29,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
   let originFocus, scroll, instance=0, initialTicket='', lastError='';
   function display() {
     panel.hidden = !native();
+    entry.hidden=!native() || !local() || !!quickOrigin || page==='memory';
     controls.hidden = !local();
     saveButton.disabled = !settings || saving;
     test.disabled = !policy() || saving;
@@ -131,37 +134,48 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
     render();
     close.focus();
   }
-  async function open(ticket) {
+  async function open(ticket,textOnly=false) {
     if (!native() || !policy() || document.hidden || opening || quickOrigin || blocked() ||
         generating || writing || pending || !$('approval').hidden || $('app').hidden) return;
     opening=true;
-    const id=++instance, revision=policy().revision;
+    const id=++instance, revision=policy().revision, pref=settings;
+    const current=()=>id===instance && local() && agentEnabled() && policy().revision===revision &&
+      pref && settings && pref.revision===settings.revision && !document.hidden;
     try {
       let event;
       if (ticket) {
         if (!local() || !settings || !settings.enabled || !agentEnabled()) return;
+        if (pref.attach && !textOnly && !$('key').value && $('provider').value===pref.provider && !configured) {
+          for (let n=0;n<80 && !configured && current() && !$('key').value;n++) await sleep(50);
+          if (!current() || blocked()) return;
+        }
         const result=await consoleRequest('quick/claim',{ticket,policyRevision:policy().revision});
         event=result.event;
-        if (!event || event.revision!==settings.revision || blocked() || document.hidden) return;
+        if (!event || !current() || event.revision!==pref.revision || blocked()) return;
       }
       modal();
       for (let n=0; n<100 && !ready() && id===instance; n++) await sleep(50);
       if (!ready() || id!==instance) return;
       message.focus();
-      if (!local() || !settings || !settings.attach || !agentEnabled()) return;
+      if (!current() || !pref.attach) return;
       if (event && event.code!==200) {
-        response.textContent=event.code===408 ? tr('未收到新截图，可点 ＋ 重试。','No new screenshot. Retry with +.') :
+        response.textContent=event.code===412 ? tr('账号检查中断，截图已丢弃。可继续文字对话，或点 ＋ 重新截图。','Account check interrupted. Image discarded. Continue with text or retry with +.') :
+          event.code===423 ? tr('已有截图请求，可继续文字对话。','Capture busy. Text chat is available.') :
+          event.code===507 ? tr('相册扫描未完成，未选择图片。','Gallery scan incomplete. No image selected.') :
+          event.code===422 ? tr('多张截图时间相同，请重新截图。','Several images have the same time. Please retry.') :
+          event.code===503 ? tr('无法访问主机相册。','Gallery unavailable.') :
+          event.code===408 ? tr('未收到新截图，可点 ＋ 重试。','No new screenshot. Retry with +.') :
           tr('截图不可用，请使用 4 MiB 以内的 JPEG 或 PNG。','Capture unavailable. Use JPEG or PNG up to 4 MiB.');
         return;
       }
-      const {provider,model}=settings;
+      const {provider,model}=pref;
       if (!$('key').value && $('provider').value!==provider &&
           Array.from($('provider').options).some(o=>o.value===provider)) {
         $('provider').value=provider;
         await loadModel();
         render();
       }
-      if (id!==instance || !agentEnabled() || revision!==policy().revision) return;
+      if (!current()) return;
       if (!configured || $('key').value || $('provider').value!==provider || savedModel!==model ||
           !Array.from($('model').options).some(o=>o.value===model)) {
         response.textContent=tr('视觉模型已改变，请重新保存快捷设置。','Vision model changed. Save the shortcut again.');
@@ -174,7 +188,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
       if (quickOrigin) response.textContent=tr('快捷请求已失效，请重试。','Shortcut expired. Retry.');
     } finally { opening=false; }
   }
-  test.onclick=()=>open();
+  entry.onclick=test.onclick=()=>open();
   document.addEventListener('keydown',e=>{
     if (e.isComposing || e.defaultPrevented || !native()) return;
     if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && (e.code==='Space' || e.key===' ')) {
@@ -209,7 +223,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
       if (data.status && mode!==data.status) { mode=data.status; display(); }
       const ticket=data.ticket || initialTicket;
       initialTicket='';
-      if (ticket) await open(ticket);
+      if (ticket) await open(ticket,data.textOnly);
     } catch(e) { /* A disabled shortcut or service restart invalidates the handoff. */ }
     finally { polling=false; }
   }
@@ -229,29 +243,57 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
   refresh();
 
   // Foreground fallback for standard browser gamepads. Never compete with the native reader.
-  let released=false, since=0, last=0, circle=false, padId='';
-  function reset() { released=false; since=last=0; circle=false; padId=''; }
-  window.addEventListener('blur',reset);
-  window.addEventListener('gamepaddisconnected',reset);
-  document.addEventListener('visibilitychange',reset);
+  const pads=new Map();
+  let deciding=false;
+  async function gamepadOpen(id,pad) {
+    if (deciding || quickOrigin || opening) return;
+    deciding=true;
+    try {
+      if (mode==='browser') return await open();
+      // Let the native worker finish sampling first. A listening controller
+      // can be idle while a second pad is visible to the browser alone.
+      for (let i=0;i<3;i++) {
+        if (i) await sleep(120);
+        if (pads.get(id)!==pad || quickOrigin || opening) return;
+        const data=await consoleRequest('quick/active');
+        if (pads.get(id)!==pad || quickOrigin || opening) return;
+        if (data.ticket) return await open(data.ticket,data.textOnly);
+        if (data.nativeChord) return;
+        if (data.status==='unavailable' || i===2) return await open();
+      }
+    } catch(e) { /* Don't start another capture when the handoff is unknown. */ }
+    finally { deciding=false; }
+  }
+  function reset() { pads.clear(); }
+  for (const name of ['blur','gamepaddisconnected']) window.addEventListener(name,reset);
+  for (const name of ['visibilitychange','agent-permissions']) document.addEventListener(name,reset);
   setInterval(()=>{
     if (!settings || !settings.enabled || !agentEnabled() || !navigator.getGamepads || document.hidden ||
-        !document.hasFocus() || (!quickOrigin && !['browser','unavailable'].includes(mode))) return reset();
-    let pad;
-    try { pad=Array.from(navigator.getGamepads()).find(p=>p && p.connected && p.mapping==='standard'); }
+        !document.hasFocus() || (!quickOrigin && mode==='paused')) return reset();
+    let list;
+    try { list=Array.from(navigator.getGamepads()); }
     catch(e) { return reset(); }
-    if (!pad) return reset();
-    const now=performance.now(), key=pad.index+'-'+pad.id+'-'+settings.revision;
-    if (now-last>350 || key!==padId) reset();
-    padId=key;
-    last=now;
-    const down=i=>pad.buttons[i] && pad.buttons[i].pressed;
-    if (quickOrigin && down(1) && !circle && released) quit();
-    circle=down(1);
+    const now=performance.now(), seen=new Set();
     const buttons=[4,5,{triangle:3,square:2,r3:11}[settings.chord]];
-    if (!buttons.some(down) && !circle) released=true;
-    if (!released || quickOrigin || !buttons.every(down) || pad.buttons.some((b,i)=>b.pressed && !buttons.includes(i))) since=0;
-    else if (!since) since=now;
-    else if (now-since>=700) { released=false; since=0; open(); }
+    for (const pad of list) {
+      if (!pad || !pad.connected || pad.mapping!=='standard') continue;
+      const id=pad.index+'-'+pad.id+'-'+settings.revision;
+      seen.add(id);
+      let h=pads.get(id);
+      if (!h || now<h.last || now-h.last>350) {
+        h={released:false,since:0,circle:false};
+        pads.set(id,h);
+      }
+      h.last=now;
+      const down=i=>pad.buttons[i] && pad.buttons[i].pressed;
+      if (quickOrigin && down(1) && !h.circle && h.released) quit();
+      h.circle=down(1);
+      if (!buttons.some(down) && !h.circle) h.released=true;
+      if (!h.released || quickOrigin || !buttons.every(down) ||
+          pad.buttons.some((b,i)=>b && b.pressed && !buttons.includes(i))) h.since=0;
+      else if (!h.since) h.since=now;
+      else if (now-h.since>=700) { h.released=false; h.since=0; gamepadOpen(id,h); }
+    }
+    for (const id of pads.keys()) if (!seen.has(id)) pads.delete(id);
   },60);
 };

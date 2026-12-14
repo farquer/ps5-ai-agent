@@ -117,3 +117,5 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .quick-mode #chatBar{flex-wrap:wrap}
 .quick-mode #quickClose{color:var(--accent);background:var(--panel)}
 @media(max-width:540px){.quick-mode #memory{padding:.65rem}.quick-mode #chatForget{display:none}}
+
+#captureCancelStatus{position:fixed;z-index:10001;top:1rem;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;margin:0;padding:.7rem 1rem;border:1px solid var(--accent);border-radius:1rem;color:var(--text);background:var(--panel);pointer-events:none}

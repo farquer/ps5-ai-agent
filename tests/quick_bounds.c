@@ -10,6 +10,10 @@ static int fake_clock(clockid_t clock,struct timespec *ts) {
 #define clock_gettime fake_clock
 #include "quick_pad_fixture.c"
 static int rev=1;
+void startup_log(const char *fmt, ...) {}
+int device_bind_preview(cJSON *out,const char *p,const char *m,int revision,uint64_t session) { abort(); }
+static int32_t account=23;
+static int read_user(int32_t *uid) { *uid=account; return 0; }
 int policy_quick_revision(void) { return rev; }
 cJSON *quick_load_settings(void) { abort(); }
 int quick_store_settings(const cJSON *value) { abort(); }
@@ -58,6 +62,27 @@ int main(void) {
   assert(!h.released);
   puts("PASS native triangle 699/700 ms boundary, partial release, 351 ms sampling gap and clock rollback");
   prefs=cJSON_Parse("{\"enabled\":true,\"attach\":false}");
+  queue();
+  front_user=read_user;
+  guard_started=1;
+  pending_session=quick_capture_session(NULL);
+  now_ms+=55;
+  cJSON *body=cJSON_Parse("{\"ticket\":\"abcdef0123456789abcdef0123456789\",\"policyRevision\":1}");
+  cJSON *out=cJSON_CreateObject();
+  assert(quick_request("claim",body,out,1)==200);
+  assert(number(FIELD(out,"event"),"code")==412 && !FIELD(FIELD(out,"event"),"data"));
+  assert(quick_request("claim",body,out,1)==409);
+  cJSON_Delete(body);
+  cJSON_Delete(out);
+  queue();
+  pending_session=quick_capture_session(NULL);
+  account=24;
+  assert(quick_capture_status(pending_session)==409);
+  account=23;
+  int changed;
+  claim(&changed);
+  assert(changed==409 && !pending);
+  puts("PASS identity observation gap gives text only, account switch and replay rejected");
   queue();
   now_ms+=44999;
   pthread_t threads[12];
