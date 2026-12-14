@@ -64,11 +64,49 @@
 <a href="/api/status" data-t="serviceJson"></a>
 </article>
 <article><label for="theme" data-t="theme"></label><select id="theme"></select><label for="lang" data-t="language"></label><select id="lang"></select></article><article><h2 data-t="permissions"></h2><p data-t="permInfo"></p><button id="revoke" data-t="revoke"></button></article></section>
-<p id="notice" role="status"></p></main></div><script src="workbuddy-sdk.js"></script><script src="workbuddy.js"></script><script src="app.js"></script>
-<script src="chat-agent.js"></script>
-<script src="quick-chat.js"></script>
-<script src="agent-tools.js"></script>
-<script src="skill-center.js"></script>
-<script src="diagnostics.js"></script>
-<script src="files.js"></script>
-<script src="update-manager.js"></script></body></html>
+<p id="notice" role="status"></p></main></div><div id="bootFailure" role="alert" hidden>
+<p>界面加载失败 / Interface failed to load · <span id="failedScript"></span></p>
+<button type="button" id="retryBoot">重新加载 / Retry</button>
+<a href="/api/status">查看服务状态 / Check service status</a>
+</div>
+<script>
+(function () {
+  'use strict';
+  // Keep recovery independent of the app. Only retry a failed download,
+  // never re-execute a script which already ran or repeat a user action.
+  var files=['workbuddy-sdk.js','workbuddy.js','app.js','chat-agent.js','quick-chat.js',
+             'agent-tools.js','skill-center.js','diagnostics.js','files.js','update-manager.js'];
+  var error=document.getElementById('bootFailure'), timer, index=0;
+  document.getElementById('retryBoot').onclick=function () { location.reload(); };
+  function failed(name) {
+    clearTimeout(timer);
+    document.getElementById('startup').hidden=true;
+    document.getElementById('app').hidden=true;
+    document.getElementById('failedScript').textContent=name;
+    error.hidden=false;
+  }
+  function load(retry) {
+    clearTimeout(timer);
+    if (index===files.length) {
+      if (!window.startAgentUI) return failed('app.js');
+      if (!window.installQuickChat) return failed('quick-chat.js');
+      if (!document.getElementById('chatMessage')) return failed('agent-tools.js');
+      error.hidden=true;
+      try { window.startAgentUI(); }
+      catch (e) { failed('app.js'); }
+      return;
+    }
+    var name=files[index], script=document.createElement('script');
+    timer=setTimeout(function () { failed(name); },10000);
+    script.src=name;
+    script.onload=function () { index++; load(false); };
+    script.onerror=function () {
+      if (!retry) return load(true);
+      if (name==='workbuddy-sdk.js') { index++; load(false); }
+      else failed(name);
+    };
+    document.body.appendChild(script);
+  }
+  load(false);
+})();
+</script></body></html>

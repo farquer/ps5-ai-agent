@@ -2,9 +2,9 @@
 
 [简体中文](#简体中文) · [Simulation and console checklist](SIMULATION-TESTS.md)
 
-This review targets `v0.5.2` on firmware 13.60. The numbers refer to the console checklist. Source links pin the reviewed commits. A hardware report belongs to its author, app, model and loader. **This ELF has not run on a PS5 here.** The SDK is the community payload SDK. Desktop tests exercise our code with local HTTP, fixture files, simulated PS5 calls and browser input.
+This review targets `v0.5.3` on firmware 13.60. The numbers refer to the console checklist. Source links pin the reviewed commits. A hardware report belongs to its author, app, model and loader. **This ELF has not run on a PS5 here.** The SDK is the community payload SDK. Desktop tests exercise our code with local HTTP, fixture files, simulated PS5 calls and browser input.
 
-## Quick chat in v0.5.2
+## Quick chat in v0.5.3
 
 The etaHEN daemon uses the [foreground account](https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/source/main.cpp#L194-L201). Its public header describes [standard port and button masks](https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/include/pad.hpp#L9-L41), the [pad data layout including connection state](https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/include/pad.hpp#L44-L104) and [pad functions](https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/include/pad.hpp#L145-L149). OpenOrbis documents the [existing handle query](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/blob/0a1aaf9dd4a92695538bdeb09fb056d06dd11725/include/orbis/Pad.h#L23-L32). The v0.50 PS5 SDK stubs export these symbols. The standard data layout and existing-handle convention are compatibility assumptions that need a real DualSense and firmware 13.60. None of these references guarantees input delivery while another title has focus.
 
@@ -69,7 +69,7 @@ python3 tests/verify_usb.py --fan-source /tmp/ps5-fan-reference.c
 
 ## 简体中文
 
-v0.5.2 的前台用户查询、标准手柄端口、按键位和连接标志依据上方固定版本的 etaHEN 源码，已有句柄查询参考 OpenOrbis 头文件。已确认 v0.50 PS5 SDK 存根导出这些符号。手柄数据布局、句柄复用和游戏前台时的按键投递仍需在 13.60 真机验证。
+v0.5.3 的前台用户查询、标准手柄端口、按键位和连接标志依据上方固定版本的 etaHEN 源码，已有句柄查询参考 OpenOrbis 头文件。已确认 v0.50 PS5 SDK 存根导出这些符号。手柄数据布局、句柄复用和游戏前台时的按键投递仍需在 13.60 真机验证。
 
 上方的 v0.5.1 引用固定了待机接口的导出、调用参数，以及 DevLoop 在 13.60 上报告的截图路径和直接截图忙碌问题。本项目由用户按 Create 键，读取并预览新生成的 JPEG 或 PNG，保留相册原图。云端只能替代测试接口和相册目录，仍需实机验证待机、相册访问和截图时间。PS5SX2 与 SDK 示例提供了前台读取手柄和打开浏览器的依据。游戏中后台能否读取按键、浏览器能否启动以及返回游戏的焦点行为均待实测。
 

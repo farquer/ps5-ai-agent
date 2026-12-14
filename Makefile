@@ -125,6 +125,7 @@ test-quick: $(HOST_BIN)
 	$(PYTHON) tests/verify_capture_sessions.py
 	$(PYTHON) tests/verify_capture_lifecycle.py
 	$(PYTHON) tests/verify_capture_recovery.py
+	$(PYTHON) tests/verify_release_regressions.py
 
 test-sanitize: $(HOST_BIN)
 	$(PYTHON) tests/verify_sanitized.py

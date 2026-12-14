@@ -23,6 +23,7 @@ static int front(int32_t *uid) {
   return 0;
 }
 static int pad_read(int32_t handle,void *pad) {
+  if(handle==9 && flag("stale")) return -1;
   FILE *file=fixture("buttons","r");
   unsigned value=0;
   if(file) { if(fscanf(file,"%x",&value)!=1) value=0; fclose(file); }
@@ -42,7 +43,7 @@ static int init(void *args) {return args!=NULL;}
 static int pad_init(void) {return 0;}
 static int user(int32_t *uid) {*uid=99;return 0;}
 static int pad_get(int32_t uid,uint32_t type,uint32_t i) {
-  return flag("borrow") && uid==23 && !type && !i ? 9 : -1;
+  return (flag("borrow") || flag("stale")) && uid==23 && !type && !i ? 9 : -1;
 }
 static int pad_open(int32_t uid,int32_t type,int32_t i,const void *p) {return (uid==23 || uid==24) && !type && !i && !p && !flag("borrow") ? uid-16 : -1;}
 static int pad_close(int32_t handle) {

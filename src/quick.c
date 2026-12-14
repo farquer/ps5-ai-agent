@@ -82,11 +82,11 @@ int quick_capture_status(uint64_t session) {
   return status;
 }
 
-static int text_fallback(cJSON **event,int revision) {
+static int text_fallback(cJSON **event,int revision,int code) {
   cJSON_Delete(*event);
   *event=cJSON_CreateObject();
-  startup_log("Quick chat: account observation gap, screenshot dropped, text only");
-  return *event && cJSON_AddNumberToObject(*event,"code",412) &&
+  startup_log("Quick chat: screenshot dropped, text only (%d)",code);
+  return *event && cJSON_AddNumberToObject(*event,"code",code) &&
          cJSON_AddNumberToObject(*event,"revision",revision);
 }
 
@@ -157,16 +157,22 @@ static int request_locked(const char *tool,const cJSON *in,cJSON *out) {
   if(!strcmp(tool,"claim")) {
     const char *ticket=STR(in,"ticket");
     if(!pending || !ticket || strcmp(ticket,nonce) || number(in,"policyRevision")!=pending_policy) return 409;
-    int identity=pending_session ? quick_capture_status(pending_session) : 200;
-    if(identity==409 || !saved_destination(prefs) || millis()>=expires ||
-       pending_policy!=policy_quick_revision()) { clear_pending(); return 409; }
-    if(pending_session && FIELD(pending,"data")) {
-      if(identity==200)
-        identity=device_bind_preview(pending,STR(prefs,"provider"),STR(prefs,"model"),pending_policy,pending_session);
-      if(identity==412) {
-        if(!text_fallback(&pending,number(prefs,"revision"))) { clear_pending(); return 500; }
-      } else if(identity!=200) { clear_pending(); return identity; }
+    /* Settings changes reset the pending ticket. Never deliver a screenshot
+     * to a different saved model, even if the profile changed during Create. */
+    int match=saved_destination(prefs);
+    int rc=pending_session ? quick_capture_status(pending_session) : 200;
+    if(rc==409 || millis()>=expires || pending_policy!=policy_quick_revision()) {
+      clear_pending();
+      return 409;
     }
+    if(!match) rc=424;
+    else if(pending_session && FIELD(pending,"data")) {
+      if(rc==200)
+        rc=device_bind_preview(pending,STR(prefs,"provider"),STR(prefs,"model"),pending_policy,pending_session);
+    } else rc=200;
+    if(rc==412 || rc==423 || rc==424) {
+      if(!text_fallback(&pending,number(prefs,"revision"),rc)) { clear_pending(); return 500; }
+    } else if(rc!=200) { clear_pending(); return rc; }
     if(!cJSON_AddItemToObject(out,"event",pending)) return 500;
     pending=NULL;
     clear_pending();
@@ -181,7 +187,9 @@ static int request_locked(const char *tool,const cJSON *in,cJSON *out) {
     cJSON_AddStringToObject(out,"status",state);
 #endif
     if(pending) {
-      cJSON_AddStringToObject(out,"ticket",nonce);
+      /* Return the preferences and ticket under the same lock. */
+      if(!cJSON_AddItemToObject(out,"settings",cJSON_Duplicate(prefs,1)) ||
+         !cJSON_AddStringToObject(out,"ticket",nonce)) return 500;
       cJSON_AddBoolToObject(out,"textOnly",!FIELD(pending,"data") ||
         (pending_session && quick_capture_status(pending_session)!=200));
     }
@@ -298,6 +306,11 @@ static void trigger(unsigned id,int rev,int attach,uint64_t session) {
   if(!event) return;
   int rc=0, reserved=0;
   if(attach) {
+    pthread_mutex_lock(&lock);
+    if(!valid_trigger(id,rev) || !saved_destination(prefs)) rc=424;
+    pthread_mutex_unlock(&lock);
+  }
+  if(attach && !rc) {
     struct timespec start;
     int64_t t=millis();
     if(t<0 || clock_gettime(CLOCK_REALTIME,&start) || start.tv_sec<=0) goto done;
@@ -325,7 +338,7 @@ static void trigger(unsigned id,int rev,int attach,uint64_t session) {
   if(identity==409 || (attach && identity==412)) rc=identity;
   int revision=number(prefs,"revision");
   if(!valid_trigger(id,rev) || now<0 || rc==500 || rc==409 ||
-     (rc==412 && attach ? !text_fallback(&event,revision) :
+     (rc==412 && attach ? !text_fallback(&event,revision,rc) :
      (!cJSON_AddNumberToObject(event,"code",rc) || !cJSON_AddNumberToObject(event,"revision",revision)))) {
     pthread_mutex_unlock(&lock);
     goto done;
@@ -368,7 +381,7 @@ static void set_state(const char *value) {
 
 static void *monitor(void *unused) {
   (void)unused;
-  int handle=-1, owned=0, previous_rev=-1;
+  int handle=-1, owned=0, previous_rev=-1, failed_borrowed=-1;
   int32_t owner=-1;
   unsigned previous=0;
   struct hold hold={0};
@@ -388,6 +401,7 @@ static void *monitor(void *unused) {
       if(handle>=0 && owned) api.close(handle);
       handle=-1;
       hold=(struct hold){0};
+      failed_borrowed=-1;
       previous=id;
       previous_rev=rev;
       owner=user;
@@ -402,8 +416,18 @@ static void *monitor(void *unused) {
       if(api.init_pad) api.init_pad();
       /* An existing handle belongs to its opener. Never close it. */
       handle=api.get ? api.get(user,0,0) : -1;
-      owned=handle<0;
-      if(owned && api.open && api.close) handle=api.open(user,0,0,NULL);
+      owned=0;
+      /* A disconnected handle may still be returned indefinitely. Try one
+       * fresh open for the same user, then recheck the borrowed handle if
+       * opening failed. Never take ownership of an alias of the old handle. */
+      if((handle<0 || handle==failed_borrowed) && api.open && api.close) {
+        int fresh=api.open(user,0,0,NULL);
+        if(fresh>=0) {
+          owned=fresh!=handle && fresh!=failed_borrowed;
+          handle=fresh;
+        }
+      }
+      failed_borrowed=-1;
       if(handle<0) { set_state("unavailable"); usleep(500000); continue; }
     }
     /* Standard pad prefix in the pinned public pad declaration. */
@@ -411,8 +435,16 @@ static void *monitor(void *unused) {
       uint32_t buttons;
       unsigned char axes_motion_touch[72], connected, rest[435];
     } pad={0};
-    if(api.read(handle,&pad)<0 || !pad.connected) {
+    int read_status=api.read(handle,&pad);
+    if(read_status<0 || !pad.connected) {
       if(owned) api.close(handle);
+      else {
+        failed_borrowed=handle;
+        pthread_mutex_lock(&lock);
+        if(strcmp(state,"unavailable"))
+          startup_log("Quick chat: borrowed pad read %d, connected %d, retrying",read_status,pad.connected);
+        pthread_mutex_unlock(&lock);
+      }
       handle=-1;
       hold=(struct hold){0};
       set_state("unavailable");

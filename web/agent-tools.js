@@ -418,11 +418,13 @@
     if (!item || (!item.proof && !item.ticket)) return;
     const {provider,model,policyRevision,proof,ticket}=item;
     const key=proof || ticket, body=JSON.stringify({provider,model,policyRevision,proof,ticket});
-    if (leaving) return beacon(body);
     if (cancellations.has(key)) return;
-    const row={key,body,delay:1000};
+    const row={key,body,delay:1000,failed:leaving};
     cancellations.set(key,row);
-    retryCancel(row);
+    // A queued beacon is not confirmation. On a cached page, retain only
+    // the cancellation parameters and confirm revocation on pageshow.
+    if (leaving) { beacon(body); showCancellations(); }
+    else retryCancel(row);
   }
   for (const event of ['online','focus','pageshow'])
     window.addEventListener(event,()=>cancellations.forEach(retryCancel));
@@ -639,8 +641,12 @@
       ticket = {...args,ticket:auth.ticket};
       previewNote.textContent = tr('请在 45 秒内长按手柄 Create 键截取当前画面。仅预览，不自动发送。',
         'Hold Create within 45 seconds to take a screenshot. Preview only until you send.');
-      for (let attempt=0; attempt<28; attempt++) {
-        await new Promise(resolve => setTimeout(resolve,1500));
+      // Poll to the service deadline. Shorten the final interval so a new
+      // screenshot in the last few seconds still gets a chance to arrive.
+      const deadline=performance.now()+(auth.timeoutMs || 45000);
+      while (performance.now()<deadline) {
+        const remaining=deadline-performance.now();
+        await new Promise(resolve => setTimeout(resolve,Math.min(1500,Math.max(100,remaining-500))));
         if (id !== captureId) return;
         const result = await consoleRequest('device/preview',ticket);
         if (id !== captureId) { cancelCapture({...args,proof:result.proof}); return; }

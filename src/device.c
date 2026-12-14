@@ -89,10 +89,10 @@ standby(void) {
  * gallery index. The user takes a new still with Create after arming. */
 static struct {
   char token[33], provider[64], model[129];
-  struct timespec start, deadline;
+  struct timespec start;
   int revision, local;
   uint64_t session;
-  int64_t lease;
+  int64_t lease, deadline;
 } capture;
 static int quick_busy;
 static pthread_mutex_t capture_lock=PTHREAD_MUTEX_INITIALIZER;
@@ -101,6 +101,13 @@ static int64_t ticks(void) {
   struct timespec now;
   if(clock_gettime(CLOCK_MONOTONIC,&now)) return -1;
   return (int64_t)now.tv_sec*1000+now.tv_nsec/1000000;
+}
+
+enum { CAPTURE_MS=45000, LEASE_MS=8000 };
+
+static void renew_lease(int64_t now) {
+  capture.lease=now+LEASE_MS;
+  if(capture.lease>capture.deadline) capture.lease=capture.deadline;
 }
 
 static int owner_active(int64_t now) {
@@ -337,8 +344,6 @@ capture_action(const char *tool, const cJSON *in, cJSON *out,int local) {
   const char *provider=STRING(in,"provider"), *model=STRING(in,"model");
   if(!device_vision(provider,model)) return 415;
   int rev=FIELD(in,"policyRevision")->valueint;
-  struct timespec now;
-  if(clock_gettime(CLOCK_MONOTONIC,&now)) return 503;
   int64_t ms=ticks();
   if(ms<0) return 503;
   if(!strcmp(tool,"check")) return preview_locked(in,local,0,0);
@@ -351,7 +356,8 @@ capture_action(const char *tool, const cJSON *in, cJSON *out,int local) {
     capture.session=quick_capture_session(NULL);
     if(!capture.session) return 412;
     capture.local=local;
-    capture.lease=ms+8000;
+    capture.deadline=ms+CAPTURE_MS;
+    renew_lease(ms);
     random_token(capture.token);
     strcpy(capture.provider,provider);
     strcpy(capture.model,model);
@@ -360,23 +366,23 @@ capture_action(const char *tool, const cJSON *in, cJSON *out,int local) {
       capture.token[0]=0;
       return 503;
     }
-    capture.deadline=now;
-    capture.deadline.tv_sec+=45;
-    return cJSON_AddStringToObject(out,"ticket",capture.token) ? 200 : 500;
+    return cJSON_AddStringToObject(out,"ticket",capture.token) &&
+           cJSON_AddNumberToObject(out,"timeoutMs",CAPTURE_MS) ? 200 : 500;
   }
   const char *ticket=STRING(in,"ticket");
   if(!ticket || !*ticket || local!=capture.local || strcmp(ticket,capture.token) || rev!=capture.revision ||
-     compare_time(now,capture.deadline)>=0 || strcmp(provider,capture.provider) || strcmp(model,capture.model)) return 409;
+     ms>=capture.deadline || strcmp(provider,capture.provider) || strcmp(model,capture.model)) return 409;
   if(!strcmp(tool,"cancel")) { capture.token[0]=0; return 200; }
   int rc=quick_capture_status(capture.session);
   if(rc==200) rc=device_fresh_image(capture.start,out);
   if(rc==200) rc=quick_capture_status(capture.session);
   if(rc==200 && FIELD(out,"data")) {
-    if(clock_gettime(CLOCK_MONOTONIC,&now) || compare_time(now,capture.deadline)>=0) rc=409;
+    int64_t finished=ticks();
+    if(finished<0 || finished>=capture.deadline) rc=409;
     else rc=bind_locked(out,provider,model,rev,capture.session,local,ticket);
   }
   if(FIELD(out,"data") || rc==409 || rc==412) capture.token[0]=0;
-  else capture.lease=ms+8000;
+  else renew_lease(ms);
   return rc;
 }
 

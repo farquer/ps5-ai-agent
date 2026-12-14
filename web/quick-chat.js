@@ -118,7 +118,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
   }
   close.onclick=quit;
   shade.onclick=quit;
-  function modal() {
+  function modal(pref) {
     originFocus=document.activeElement;
     scroll=window.scrollY;
     quickOrigin=page;
@@ -128,23 +128,30 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
     box.setAttribute('role','dialog');
     box.setAttribute('aria-modal','true');
     box.setAttribute('aria-label',tr('快捷对话','Quick chat'));
-    box.dataset.position=settings ? settings.position : 'right';
-    box.style.opacity=settings ? settings.opacity/100 : 1;
+    box.dataset.position=pref ? pref.position : 'right';
+    box.style.opacity=pref ? pref.opacity/100 : 1;
     document.body.classList.add('quick-mode');
     render();
     close.focus();
   }
-  async function open(ticket,textOnly=false) {
+  async function open(ticket,textOnly=false,snapshot) {
     if (!native() || !policy() || document.hidden || opening || quickOrigin || blocked() ||
         generating || writing || pending || !$('approval').hidden || $('app').hidden) return;
     opening=true;
-    const id=++instance, revision=policy().revision, pref=settings;
+    const id=++instance, revision=policy().revision, pref=snapshot || settings;
     const current=()=>id===instance && local() && agentEnabled() && policy().revision===revision &&
-      pref && settings && pref.revision===settings.revision && !document.hidden;
+      pref && settings && pref.revision>=settings.revision && !document.hidden;
     try {
       let event;
       if (ticket) {
-        if (!local() || !settings || !settings.enabled || !agentEnabled()) return;
+        if (!current() || !pref.enabled) return;
+        if (pref.revision!==settings.revision) {
+          // Preserve a dirty form and its original revision for conflict detection.
+          if (dirty) {
+            lastError=tr('设置已改变，请刷新页面。','Settings changed. Reload the page.');
+            display();
+          } else apply({settings:pref,status:mode});
+        }
         if (pref.attach && !textOnly && !$('key').value && $('provider').value===pref.provider && !configured) {
           for (let n=0;n<80 && !configured && current() && !$('key').value;n++) await sleep(50);
           if (!current() || blocked()) return;
@@ -153,13 +160,14 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
         event=result.event;
         if (!event || !current() || event.revision!==pref.revision || blocked()) return;
       }
-      modal();
+      modal(pref);
       for (let n=0; n<100 && !ready() && id===instance; n++) await sleep(50);
       if (!ready() || id!==instance) return;
       message.focus();
       if (!current() || !pref.attach) return;
       if (event && event.code!==200) {
         response.textContent=event.code===412 ? tr('账号检查中断，截图已丢弃。可继续文字对话，或点 ＋ 重新截图。','Account check interrupted. Image discarded. Continue with text or retry with +.') :
+          event.code===424 ? tr('视觉模型已改变，请重新保存快捷设置。可继续文字对话。','Vision model changed. Save the shortcut again. Text chat is available.') :
           event.code===423 ? tr('已有截图请求，可继续文字对话。','Capture busy. Text chat is available.') :
           event.code===507 ? tr('相册扫描未完成，未选择图片。','Gallery scan incomplete. No image selected.') :
           event.code===422 ? tr('多张截图时间相同，请重新截图。','Several images have the same time. Please retry.') :
@@ -223,7 +231,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
       if (data.status && mode!==data.status) { mode=data.status; display(); }
       const ticket=data.ticket || initialTicket;
       initialTicket='';
-      if (ticket) await open(ticket,data.textOnly);
+      if (ticket) await open(ticket,data.textOnly,data.settings);
     } catch(e) { /* A disabled shortcut or service restart invalidates the handoff. */ }
     finally { polling=false; }
   }
@@ -257,7 +265,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
         if (pads.get(id)!==pad || quickOrigin || opening) return;
         const data=await consoleRequest('quick/active');
         if (pads.get(id)!==pad || quickOrigin || opening) return;
-        if (data.ticket) return await open(data.ticket,data.textOnly);
+        if (data.ticket) return await open(data.ticket,data.textOnly,data.settings);
         if (data.nativeChord) return;
         if (data.status==='unavailable' || i===2) return await open();
       }

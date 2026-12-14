@@ -895,8 +895,11 @@ if (wb.ready) wb.ready.then(() => {
   if (isBuddy()) { page = 'models'; loadModel(); }
   render();
 });
-$('startup').hidden = true;
-$('app').hidden = false;
-if (playStationBrowser) document.querySelector('nav [aria-current="page"]').focus();
-checkStatus();
-setInterval(() => { if (!document.hidden) checkStatus(); }, 15000);
+// The bootstrap starts status polling once all panels have registered their listeners.
+window.startAgentUI = function () {
+  $('startup').hidden = true;
+  $('app').hidden = false;
+  if (playStationBrowser) document.querySelector('nav [aria-current="page"]').focus();
+  checkStatus();
+  setInterval(() => { if (!document.hidden) checkStatus(); }, 15000);
+};
