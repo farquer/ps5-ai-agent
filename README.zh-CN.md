@@ -1,6 +1,6 @@
 # PS5 AI Agent
 
-<img src="docs/assets/icon.png" width="144" height="144" alt="AI 助手与 PS5 主机">
+<img src="launcher/icon0.png" width="144" height="144" alt="带有 PS5 机身轮廓和 AI Agent 字样的应用图标">
 
 **[English](README.md)** · [上机使用](#在-ps5-上运行) · [构建](#构建-ps5-elf) · [测试](#桌面构建与测试) · [项目结构](#项目结构)
 
@@ -8,9 +8,9 @@ PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进�
 
 正常使用请加载 **`ps5-ai-agent.elf`**。若无法启动，请看[启动排查与独立诊断 ELF](docs/STARTUP-CHECK.md#简体中文)。
 
-**v0.5.4 更新**  中英文指南分开存放，Linux 桌面版改为按需构建。PS5 的使用方式、3010 端口和主机数据路径保持不变。
+**v0.5.5 更新**  PS5 媒体入口和中英文指南使用[同一张图标](launcher/icon0.png)。新图标结合了 PS5 机身轮廓、助手笑脸和 AI Agent 字样。
 
-**[下载 v0.5.4 正式版](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.4)** 和同一发行页的 SHA-256 校验文件。本版面向 PS5 13.60，实机验收待完成。[PS5 实现依据与逐项限制](docs/PS5-REFERENCES.md#简体中文) · [v0.5.0 模拟验证和实机清单](docs/reports/simulation-v0.5.0.md) · [v0.4.2 历史记录](docs/reports/acceptance-v0.4.2.md)
+**[下载 v0.5.5 正式版](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.5)** 和同一发行页的 SHA-256 校验文件。本版面向 PS5 13.60，实机验收待完成。[PS5 实现依据与逐项限制](docs/PS5-REFERENCES.md#简体中文) · [v0.5.0 模拟验证和实机清单](docs/reports/simulation-v0.5.0.md) · [v0.4.2 历史记录](docs/reports/acceptance-v0.4.2.md)
 
 ## 在 PS5 上运行
 
@@ -87,7 +87,7 @@ PS5 AI Agent 将 C 服务、双语网页、技能和媒体入口资源打包进�
 
 重新加载前先保留 `/data/ps5-ai-agent/startup.log`。目录可写时会保留上一份私有日志 `startup.previous.log`。新日志记录版本、HTTP 监听、局域网地址和媒体入口注册结果。无日志时核对加载器结果、校验和及数据目录权限。本机端口绑定失败每 5 秒重试。模型 TLS 按需初始化。局域网监听和本机页面独立重试。
 
-- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.5.4`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
+- PS5 本机访问 `http://127.0.0.1:3010/api/status`。手机访问 `http://<PS5的IP>:3010/api/status`。预期 `service=ps5-ai-agent`、`platform=PS5`、`version=v0.5.5`、`local=ready`。当次新注册成功为 `shortcut=registered`，只读到历史回执为 `shortcut=cached`。都需查看媒体页确认图标。默认应为 `lanMode=direct`、`lan=ready`，`lanUrl` 应与 PS5 地址一致。若显示 `lan=waiting`，检查 PS5 是否取得内网 IPv4、3010 是否被占用。程序每 5 秒重试。
 - 首页应返回 HTTP 200。这个版本即使遇到未知路径也会附带 `X-PS5-AI-Agent` 响应头。仅凭 v0.4.1 的 404 无法判断当时响应的是哪个服务和路径。
 - `local=retrying` 表示本机监听失败。在成功监听回环 3010 前不新登记图标。旧图标仍可能打开占用该地址的其他服务，输入密钥前请核对服务标识。`shortcut=failed` 时检查日志中的注册错误码。`launcher.registered` 只表示曾登记成功。如果可以打开本机页面，进入「诊断」确认重试登记本项目的 `AIAG03010` 图标。系统可能不提供单应用登记接口。如果本机页面也打不开，可以只删除本项目目录下的 `launcher.registered` 回执，再重新加载。
 - 仅限可选的 WorkBuddy HTTPS 模式。`key_permissions` 时检查私钥文件及权限。`certificate_ip_mismatch` 时核对证书和 IP。`key_mismatch`、`client_ca_invalid` 时核对五个配对文件是否齐全并来自同一批。`certificate_time` 时检查主机时间与证书有效期。`bind` 时检查主机网卡地址和端口占用。
@@ -175,7 +175,7 @@ export LLVM_CONFIG="$(brew --prefix llvm@18)/bin/llvm-config"
 4. 用 `prospero-clang` 编译（`-Os`、ThinLTO、`-Wall -Wextra -Werror`），链接时 `--gc-sections --strip-all`。
 5. `scripts/verify-elf.sh` 校验产物并生成 `dist/ps5-ai-agent.elf.sha256`。
 
-产物为 `dist/ps5-ai-agent.elf`。GitHub 发布附件使用 SDK v0.50 和 Clang 18。v0.5.4 云端验证使用 LLVM 19。不同工具链的哈希可能不同。可选的 Zig 构建方法见[英文指南](README.md#build-the-ps5-elf)。
+产物为 `dist/ps5-ai-agent.elf`。GitHub 发布附件使用 SDK v0.50 和 Clang 18。v0.5.5 云端验证使用 LLVM 19。不同工具链的哈希可能不同。可选的 Zig 构建方法见[英文指南](README.md#build-the-ps5-elf)。
 
 以 `-rc.N` 结尾的标签发布为预发行版。下载后使用同一版本附件中的校验文件。发行版由 `.github/workflows/release.yml` 生成：推送 `v*` tag 后，在 Ubuntu 24.04 上安装 clang/lld 18，下载 SDK v0.50 并校验 SHA-256，执行构建、文档、启动、局域网、手柄与截图检查，再把 `ps5-ai-agent.elf` 及其 `.sha256` 上传到 GitHub Release。
 

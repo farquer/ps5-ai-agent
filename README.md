@@ -1,6 +1,6 @@
 # PS5 AI Agent
 
-<img src="docs/assets/icon.png" width="144" height="144" alt="AI agent robot beside a PS5 console">
+<img src="launcher/icon0.png" width="144" height="144" alt="AI Agent with a PS5 silhouette">
 
 **[简体中文](README.zh-CN.md)** · [Run on PS5](#run-on-the-ps5) · [Build](#build-the-ps5-elf) · [Tests](#desktop-build-and-tests) · [Project layout](#project-layout)
 
@@ -8,9 +8,9 @@ PS5 AI Agent is a bilingual file and status assistant built for PS5. The native 
 
 Load **`ps5-ai-agent.elf`** for normal use. If the service does not start, see [startup checks and the optional diagnostic ELF](docs/STARTUP-CHECK.md).
 
-**New in v0.5.4**  The English and Chinese guides now have separate pages. The Linux service builds from source. The PS5 service still uses port 3010 and stores its data under `/data/ps5-ai-agent/`.
+**New in v0.5.5**  The PS5 Media shortcut and both guides share [one icon](launcher/icon0.png). The artwork combines a PS5 silhouette, a friendly assistant face and the AI Agent name.
 
-**[Download v0.5.4](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.4)** and its matching SHA-256 file. This release targets PS5 13.60. Console testing is pending. See the [v0.5.0 simulation report and device checklist](docs/reports/simulation-v0.5.0.md) and [earlier v0.4.2 results](docs/reports/acceptance-v0.4.2.md).
+**[Download v0.5.5](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.5)** and its matching SHA-256 file. This release targets PS5 13.60. Console testing is pending. See the [v0.5.0 simulation report and device checklist](docs/reports/simulation-v0.5.0.md) and [earlier v0.4.2 results](docs/reports/acceptance-v0.4.2.md).
 
 ## Run on the PS5
 
@@ -85,7 +85,7 @@ On the console, choose **Assistant → Create and open test file**. The last but
 
 Check `/data/ps5-ai-agent/startup.log` **before restarting**. On a writable volume, the preceding private log is kept as `startup.previous.log`. The log records the version, HTTP bind result, LAN address and Media registration. If missing, check the loader result, checksum and data directory access. A busy loopback port is retried every five seconds. Provider TLS is initialized when a model request needs it. The LAN listener retries independently of the local UI.
 
-- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.5.4`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
+- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, `version=v0.5.5`, `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
 - The root should return HTTP 200. Even unknown routes carry `X-PS5-AI-Agent` in this build. A 404 alone cannot identify which server or path answered the v0.4.1 request.
 - `local=retrying` means the listener could not bind. Initial Media registration waits for loopback 3010. If another service owns that address, a previous tile could open that service. Confirm the service ID before entering any key. For `shortcut=failed`, look for the installer result in the log. `launcher.registered` only records an earlier success. If you can open the loopback UI and the tile is missing, use **Diagnostics** to review the launcher and confirm a retry for `AIAG03010`. A single-title installer may be unavailable. When the loopback UI is inaccessible, remove only the `launcher.registered` receipt from this project's data directory and reload to request registration again.
 - Only for optional WorkBuddy HTTPS, `key_permissions` means check the private file and mode. `certificate_ip_mismatch` means the address differs from the certificate. For `key_mismatch` or `client_ca_invalid` recheck the complete matching set. For `certificate_time` check the console clock and certificate dates. For `bind` check the assigned IP and port availability.
@@ -177,7 +177,7 @@ The build runs these steps.
 4. The sources are compiled with `prospero-clang` (`-Os`, ThinLTO, `-Wall -Wextra -Werror`) and linked with `--gc-sections --strip-all`.
 5. `scripts/verify-elf.sh` checks the artifact and writes `dist/ps5-ai-agent.elf.sha256`.
 
-The PS5 output is `dist/ps5-ai-agent.elf`. GitHub Actions builds release assets with SDK v0.50 and Clang 18. The v0.5.4 cloud verification uses LLVM 19. Toolchain changes can change the checksum.
+The PS5 output is `dist/ps5-ai-agent.elf`. GitHub Actions builds release assets with SDK v0.50 and Clang 18. The v0.5.5 cloud verification uses LLVM 19. Toolchain changes can change the checksum.
 
 Releases are produced by `.github/workflows/release.yml`: pushing a `v*` tag installs clang/lld 18 on Ubuntu 24.04, downloads SDK v0.50 (SHA-256 checked), runs the build, documentation, startup, LAN, controller and screenshot checks, and attaches `ps5-ai-agent.elf` and its `.sha256` file to the GitHub release. Tags ending in `-rc.N` are prereleases. Always use the checksum attached to the same build.
 

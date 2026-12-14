@@ -32,6 +32,9 @@ def main():
     for doc in [*GUIDES, *sorted((ROOT / "docs").rglob("*.md"))]:
         text = doc.read_text(encoding="utf-8")
         if doc in GUIDES:
+            icon = re.search(r'<img\s+[^>]*src="([^"]+)"', text)
+            if not icon or icon[1] != "launcher/icon0.png":
+                raise ValueError(f"{doc.name} must use the installed Media shortcut icon")
             other = GUIDES[doc]
             if f"]({other})" not in text or f"/releases/tag/{version})" not in text:
                 raise ValueError(f"Check language and release links in {doc.name}")
