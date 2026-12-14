@@ -381,13 +381,83 @@
   let loaded = null, turns = [], working = false, undoTarget = null, session = 0;
   const agentEnabled = () => state && state.allowAI && ['ask','read','write'].includes(state.agentAccess);
   const agentWritable = () => agentEnabled() && state.agentAccess !== 'read' && allowed();
-  function discardScreen() {
+  // Retry only the exact cancellation. Never retain the image, prompt or API key.
+  const cancelStatus=status(document.body,'captureCancelStatus');
+  const cancellations=new Map(), cancelUrl='/api/console/device/cancel';
+  cancelStatus.hidden=true;
+  function showCancellations() {
+    cancelStatus.hidden=![...cancellations.values()].some(row=>row.failed);
+    cancelStatus.textContent=cancelStatus.hidden ? '' : tr(
+      '截图已在本页移除，PS5 尚未确认取消。请保持本页打开，重连后会自动重试。',
+      'Removed here. PS5 cancellation is unconfirmed. Keep this page open to retry on reconnect.');
+  }
+  function beacon(body) {
+    try {
+      if (navigator.sendBeacon && navigator.sendBeacon(cancelUrl,new Blob([body],{type:'application/json'}))) return;
+    } catch(e) {}
+    fetch(cancelUrl,{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true}).catch(()=>{});
+  }
+  async function retryCancel(row) {
+    if (row.busy || cancellations.get(row.key)!==row) return;
+    clearTimeout(row.timer);
+    row.busy=true;
+    try {
+      const res=await getWithTimeout(cancelUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:row.body},3500);
+      if (!res.ok && res.status!==409) throw Error('Unconfirmed');
+      cancellations.delete(row.key);
+    } catch(e) {
+      row.failed=true;
+      row.timer=setTimeout(()=>retryCancel(row),row.delay);
+      row.delay=Math.min(row.delay*2,15000);
+    } finally {
+      row.busy=false;
+      showCancellations();
+    }
+  }
+  function cancelCapture(item,leaving=false) {
+    if (!item || (!item.proof && !item.ticket)) return;
+    const {provider,model,policyRevision,proof,ticket}=item;
+    const key=proof || ticket, body=JSON.stringify({provider,model,policyRevision,proof,ticket});
+    if (leaving) return beacon(body);
+    if (cancellations.has(key)) return;
+    const row={key,body,delay:1000};
+    cancellations.set(key,row);
+    retryCancel(row);
+  }
+  for (const event of ['online','focus','pageshow'])
+    window.addEventListener(event,()=>cancellations.forEach(retryCancel));
+  function discardScreen(leaving=false,retired=false) {
     ++captureId;
-    if (ticket && ticket.ticket) consoleRequest('device/cancel',ticket).catch(() => {});
+    if (!retired) cancelCapture(attachment || ticket,leaving);
     ticket = attachment = null;
     preview.removeAttribute('src');
     picture.hidden = true;
   }
+  window.addEventListener('pagehide',()=>{
+    cancellations.forEach(row=>beacon(row.body));
+    if (ticket || attachment) {
+      discardScreen(true);
+      showChat();
+    }
+  });
+  let checking=false;
+  async function checkScreen() {
+    const item=attachment;
+    if (!item || working || checking || document.hidden) return;
+    checking=true;
+    try {
+      const {proof,provider,model,policyRevision}=item;
+      await consoleRequest('device/check',{proof,provider,model,policyRevision});
+    } catch(e) {
+      if (!working && item===attachment) {
+        discardScreen();
+        response.textContent=screenError(e);
+        showChat();
+      }
+    } finally { checking=false; }
+  }
+  setInterval(checkScreen,2000);
+  document.addEventListener('visibilitychange',checkScreen);
   function invalidate() { finishApproval(false); session++; undoTarget = null; discardScreen(); }
   document.addEventListener('agent-permissions',invalidate);
   for (const id of ['provider','model','key','saveProfile','removeProfile'])
@@ -538,7 +608,12 @@
   function screenError(e) {
     if (e.status === 415) return tr('不允许发送图片。模型不支持图片或无法确认其视觉能力。','Image blocked. This model has no verified image support.');
     if (e.status === 413) return tr('截图超过 4 MiB，请使用 JPEG。','Screenshot exceeds 4 MiB. Use JPEG.');
-    if (e.status === 403 || e.status === 409) return tr('截图请求已失效，请检查授权后重试。','Capture expired. Check permissions and retry.');
+    if (e.status === 409) return tr('截图请求已失效，请重新截图。','Capture expired. Take a new screenshot.');
+    if (e.status === 412) return tr('账号检查中断或无法确认前台用户，截图已取消。请重新截图。','Account check interrupted or user unavailable. Take a new screenshot.');
+    if (e.status === 423) return tr('正在处理其他截图，请稍后重试。','Another capture is active. Retry shortly.');
+    if (e.status === 422) return tr('多张截图时间相同，请重新截图。','Several images have the same time. Take a new screenshot.');
+    if (e.status === 507) return tr('相册扫描未完成，未选择图片。','Gallery scan incomplete. No image selected.');
+    if (e.status === 403) return tr('截图请求已失效，请检查授权后重试。','Capture expired. Check permissions and retry.');
     return tr('无法读取新截图，请检查主机相册与网络。','Cannot read a fresh capture. Check gallery access and connection.');
   }
   async function armScreen(incoming) {
@@ -560,7 +635,7 @@
         return;
       }
       const auth = await consoleRequest('device/capture',{...args,approved:true});
-      if (id !== captureId) return;
+      if (id !== captureId) { cancelCapture({...args,ticket:auth.ticket}); return; }
       ticket = {...args,ticket:auth.ticket};
       previewNote.textContent = tr('请在 45 秒内长按手柄 Create 键截取当前画面。仅预览，不自动发送。',
         'Hold Create within 45 seconds to take a screenshot. Preview only until you send.');
@@ -568,7 +643,7 @@
         await new Promise(resolve => setTimeout(resolve,1500));
         if (id !== captureId) return;
         const result = await consoleRequest('device/preview',ticket);
-        if (id !== captureId) return;
+        if (id !== captureId) { cancelCapture({...args,proof:result.proof}); return; }
         if (!result.data) continue;
         await attachPreview(result,id,args);
         return;
@@ -583,11 +658,15 @@
     }
   }
   async function attachPreview(result,id,args) {
+    if (!result.proof) throw {status:409};
+    ticket={...args,proof:result.proof};
     const image = 'data:'+result.mime+';base64,'+result.data;
     preview.src = image;
     if (preview.decode) await preview.decode();
     if (id !== captureId) return;
-    attachment = {...args,image};
+    await consoleRequest('device/check',ticket);
+    if (id !== captureId) return;
+    attachment = {...args,image,proof:result.proof};
     ticket = null;
     preview.hidden = false;
     previewNote.textContent = tr('确认只发送这张截图和本次问题给 ','Send only this image and question to ')+destination()+'?';
@@ -617,7 +696,7 @@
       const valid = () => attachment === shot && page === 'memory' && agentEnabled() &&
         state.revision === shot.policyRevision && $('provider').value === shot.provider && $('model').value === shot.model;
       const answer = shot ? await providerRequest('edit',{mode:'chat',instruction:user,content:'',
-        policyRevision:shot.policyRevision,image:shot.image,approved:true},valid) :
+        policyRevision:shot.policyRevision,proof:shot.proof,image:shot.image,approved:true},valid) :
         await providerRequest('edit',{mode:routing ? 'route' : 'chat',instruction:user,content});
       if (routing) {
         const tool = window.ChatAgent.route(answer.text || '');
@@ -633,7 +712,7 @@
       }
       if (shot && !valid()) { draw(); response.textContent = t('policyChanged'); return; }
       if (!answer.text || !answer.text.trim()) throw Error('Incomplete');
-      if (shot) discardScreen();
+      if (shot) discardScreen(false,true);
       turns = turns.concat({operation:!!shot,user:shot ? '▣ '+user : user,assistant:answer.text}).slice(-12);
       draw();
       message.value = '';
@@ -647,7 +726,11 @@
         }
         catch (e) { memoryError(e); }
       }
-    } catch (e) { draw(); response.textContent = reason(e); }
+    } catch (e) {
+      if (shot && shot===attachment) discardScreen();
+      draw();
+      response.textContent = shot && [409,412].includes(e.status) ? screenError(e) : reason(e);
+    }
     finally { working = false; showChat(); }
   };
   commit.onclick = () => notebook('save');
@@ -659,6 +742,7 @@
   document.addEventListener('agent-model',showChat);
   $('model').addEventListener('change',invalidate);
   function update() {
+    showCancellations();
     document.body.classList.toggle('chat-page',page === 'memory' && !quickOrigin);
     for (const [node,zh,en] of labels) node.textContent = tr(zh,en);
     if (page !== 'memory' && working) { session++; finishApproval(false); }

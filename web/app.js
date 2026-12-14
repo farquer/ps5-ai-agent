@@ -717,6 +717,7 @@ async function providerRequest(path, extras, valid = null) {
   },100000,async res => {
     if (!res.ok) {
       const message = (await res.text()).slice(0,120).trim();
+      if (message === 'Screenshot expired or changed') throw Object.assign(Error(message),{status:res.status});
       if (message === 'Console agent permission changed') throw Error(t('policyChanged'));
       if (message === 'Console policy unavailable') throw Error(t('policyStorage'));
       if (message === 'AI requests disabled by console policy') throw Error(t('policyDenied'));
