@@ -169,7 +169,7 @@ def exercise(tmp):
 
 def browser_checks():
     with sync_playwright() as p:
-        b=p.chromium.launch(executable_path="/usr/bin/chromium")
+        b=p.chromium.launch(executable_path=os.environ.get("CHROMIUM","/usr/bin/chromium"))
         page=b.new_page(locale="en-US")
         errors=[]
         page.on("pageerror",lambda err:errors.append(str(err)))
@@ -232,14 +232,16 @@ def browser_checks():
         b.close()
 
 if __name__=="__main__":
+    if not ELF.is_file():
+        raise SystemExit("Build the Linux ELF first with make linux, or run make test-linux.")
     with tempfile.TemporaryDirectory() as work:
         exercise(Path(work))
-    report=ROOT/"TEST-RESULTS.md"
+    report=ELF.parent/"linux-test-results.md"
     with report.open("w") as f:
-        f.write("# 现有 ELF 验证报告\n\nSHA-256：`"+hashlib.sha256(ELF.read_bytes()).hexdigest()+"`。直接启动仓库中的 Linux x86-64 ELF。配置写入隔离的临时目录。九家供应商由本地 HTTPS 测试服务响应，使用临时证书和测试密钥。GitHub 响应在浏览器中模拟。\n\n")
+        f.write("# 现有 ELF 验证报告\n\nSHA-256：`"+hashlib.sha256(ELF.read_bytes()).hexdigest()+"`。启动本地构建的 Linux x86-64 ELF。配置写入隔离的临时目录。九家供应商由本地 HTTPS 测试服务响应，使用临时证书和测试密钥。GitHub 响应在浏览器中模拟。\n\n")
         f.write("| # | 场景 | 预期 | 实际 | 结果 |\n|---:|---|---|---|---|\n")
         for i,row in enumerate(results,1):f.write("| "+str(i)+" | "+" | ".join(row)+" |\n")
-        f.write("\n未执行：真实账号鉴权和计费、真实模型输出质量、远端发行版发布、PS5 真机启动和文件访问。\n\n复现：在仓库根目录执行 `python3 tests/verify_elf.py`，需要 Python 3、Playwright、Chromium、OpenSSL 和空闲的 3010 端口。\n")
+        f.write("\n未执行：真实账号鉴权和计费、真实模型输出质量、远端发行版发布、PS5 真机启动和文件访问。\n\n复现：在仓库根目录执行 `make test-linux`，需要 Python 3、Playwright、Chromium、OpenSSL 和空闲的 3010 端口。\n")
     failed=[r for r in results if r[-1]=="失败"]
     print(len(results),"cases;",len(failed),"failed",failed)
     raise SystemExit(bool(failed))

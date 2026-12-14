@@ -9,7 +9,7 @@ The native PS5 build passed static inspection. An independent build from a fresh
 - `ps5-ai-agent.elf` — 1,232,056 bytes
 - SHA-256 — `e9ee7f5c919fb5dc43774c531c6fee2872d4d21cebd8c5b0b26bb872372f4c58`
 - SDK v0.50, Zig 0.15.2 with Clang 20.1.2, x86-64 PIE, no interpreter
-- [Pinned PS5 source evidence](PS5-REFERENCES.md) · [English and Chinese build instructions](README.md) · [Earlier v0.4.2 report](CONSOLE-TESTS.md)
+- [Pinned PS5 source evidence](../PS5-REFERENCES.md) · [English build instructions](../../README.md) · [中文构建说明](../../README.zh-CN.md) · [Earlier v0.4.2 report](acceptance-v0.4.2.md)
 
 ## 云端模拟验证
 
@@ -18,7 +18,7 @@ The native PS5 build passed static inspection. An independent build from a fresh
 | 测试内容 | 测试步骤 | 实际结果 | 结论 |
 | --- | --- | --- | --- |
 | PS5 原生产物 | 执行 make，在仅保留下载缓存的干净目录重新构建并逐字节比较 | 两份一致。64 项检查覆盖入口、格式、依赖、页面、技能、启动资源和摘要 | 通过 |
-| GitHub 实现依据 | 逐项阅读固定提交，再通过 tests/verify_references.py 联网抓取并核对行段摘要 | 60 个文件、77 段引用一致。详见[源码对照](PS5-REFERENCES.md)，上游运行记录只适用于对应应用 | 通过 |
+| GitHub 实现依据 | 逐项阅读固定提交，再通过 tests/verify_references.py 联网抓取并核对行段摘要 | 60 个文件、77 段引用一致。详见[源码对照](../PS5-REFERENCES.md)，上游运行记录只适用于对应应用 | 通过 |
 | 原生集成套件 | 两个独立私网地址上以 REQUIRE_TWO_SUBNETS=1 执行 make test-integration | 365 条 PASS 记录，含 215 项原生 API 和 150 组集成检查，未跳过 | 通过 |
 | 启动诊断与通知 | 模拟端口占用、TLS 初始化失败、图标安装失败与重试，检查分段日志和错误码 | 本机和局域网均能独立重试。通知请求、图标资源和流程有覆盖，屏幕实际显示待测 | 通过 |
 | 系统通知与注册 | 编译 PS5 分支，替换系统调用。覆盖缺失、失败、并发、中英文、缓存、冲突标题、回环占用和恢复 | 通知 3 组、注册 5 组。端口被占用期间不新建图标，恢复后只登记一次。注册失败也释放已初始化的安装器 | 通过 |
@@ -41,7 +41,7 @@ The native PS5 build passed static inspection. An independent build from a fresh
 | 磁盘中断 | 分别对工作区、备份和历史注入写满、同步失败、替换失败、写中断和替换后终止 | 15 个场景均重启验证。目标是完整旧版或已提交新版，上版可恢复。强制终止可留 0 至 3 个隐藏暂存文件 | 通过 |
 | 模型失败与恢复 | 9 家供应商的 10 组协议路径，模拟超时、断连、余额或配额、错误包、截断、拒绝、工具调用和大小边界 | 157 个错误均被拒绝，10 个 1 MiB 边界输出和 10 次后续正常请求成功 | 通过 |
 | 内存及未定义行为 | C 服务启用 AddressSanitizer 和 UndefinedBehaviorSanitizer，重跑原生接口及五套场景 | 215 项接口复测和 39 组场景通过，无 ASan 或 UBSan 报告。未启用退出时泄漏检查 | 通过 |
-| 独立 Go 桌面版 | 运行 go test，重新构建 Linux ELF 后运行 tests/verify_elf.py | 见 [Linux 测试报告](TEST-RESULTS.md)，该产物不用于 PS5 | 通过 |
+| 独立 Go 桌面版 | 运行 go test，重新构建 Linux ELF 后运行 tests/verify_elf.py | 见 [Linux 测试报告](linux-elf.md)，该产物不用于 PS5 | 通过 |
 
 ## 复现方式
 
@@ -55,7 +55,7 @@ xvfb-run -a -s '-screen 0 1920x1080x24' /usr/bin/python3 tests/verify_webkit.py
 make test-reliability SOAK_SECONDS=180
 python3 tests/verify_references.py
 python3 tests/verify_release_online.py
-# Optional upstream fan parser comparison, see PS5-REFERENCES.md
+# Optional upstream fan parser comparison, see docs/PS5-REFERENCES.md
 curl -fsSL https://raw.githubusercontent.com/owendswang/ps5-fan-control/9879f4971897933f2097ea66ca083ff5db6377d6/main.c -o /tmp/ps5-fan-reference.c
 python3 tests/verify_usb.py --fan-source /tmp/ps5-fan-reference.c
 ```
@@ -83,7 +83,7 @@ python3 tests/verify_usb.py --fan-source /tmp/ps5-fan-reference.c
 | 13. 恢复及撤销 | 打开样例的「预览恢复上一版」，先拒绝，再允许恢复。重启服务后重新打开 | 拒绝不影响原文。允许后恢复先前内容，重启后仍有反向恢复点 | 待测 |
 | 14. 手机与主机并发 | 手机上预览恢复，用主机页面改动同一配置并批准，再在手机批准旧恢复 | 手机收到 409，要求重新打开。主机刚写的内容保持不变 | 待测 |
 | 15. 只读日志 | 工作区放不含隐私的 UTF-8 `sample.log`，打开并询问模型 | 只能阅读和分析，没有写回或恢复按钮。日志原文不变 | 待测 |
-| 16. 可选 WorkBuddy | HTTP 直连时核对登录不可用。确认云应用允许内网回调后，按[配套说明](WORKBUDDY.md#简体中文)启用 HTTPS 并放入四字段公开配置，手机登录并刷新模型。生成一次测试草稿，拒绝后退出登录 | 回到同一 HTTPS 页面，验证账号成功。有效模型能给出完整结果。取消登录、响应不完整时无可写回草稿。退出后不能调用 | 待授权及实机 |
+| 16. 可选 WorkBuddy | HTTP 直连时核对登录不可用。确认云应用允许内网回调后，按[配套说明](../WORKBUDDY.md#简体中文)启用 HTTPS 并放入四字段公开配置，手机登录并刷新模型。生成一次测试草稿，拒绝后退出登录 | 回到同一 HTTPS 页面，验证账号成功。有效模型能给出完整结果。取消登录、响应不完整时无可写回草稿。退出后不能调用 | 待授权及实机 |
 | 17. 独立浏览器里的 Cursor 或豆包工作 | 手机或电脑打开，选择带手动标识的选项，核对提示文本并复制。用已登录的对应应用获取回复，手动粘回草稿 | 不要求账号或令牌，不自动请求第三方。写回前必须预览和确认 | 待测 |
 | 18. 诊断和图标 | 主机查看诊断 JSON，手机导出并核对阶段。如果媒体图标缺失且能打开回环页面，确认重试登记 | 无密钥、原文和 IP。能登记时核对媒体页，接口不可用时记录返回码 | 待测 |
 | 19. 只读授权 | 主机启用只读，手机尝试写入。主机放行一次，成功后再试 | 首次拒绝，放行后仅一笔成功，后续写入被拒 | 待测 |

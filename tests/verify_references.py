@@ -46,7 +46,7 @@ def digest(lines, first, last):
 
 
 def main():
-    sources = references((ROOT / "PS5-REFERENCES.md").read_text(encoding="utf-8"))
+    sources = references((ROOT / "docs/PS5-REFERENCES.md").read_text(encoding="utf-8"))
     expected = {link: sha for sha, link in (row.split() for row in LOCK.read_text().splitlines())}
     links = {link for group in sources.values() for link, _, _ in group}
     if links != expected.keys():

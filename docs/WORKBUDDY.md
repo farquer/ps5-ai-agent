@@ -1,6 +1,6 @@
 # WorkBuddy Cloud sign-in
 
-[简体中文](#简体中文) · [Main README](README.md)
+[简体中文](#简体中文) · [Main README](../README.md)
 
 This optional adapter uses Tencent’s [WorkBuddy Cloud SDK 0.1.4](https://www.npmjs.com/package/@tencent-ai/workbuddy-cloud-sdk/v/0.1.4). A paired HTTPS browser signs into a WorkBuddy Cloud application using a personal WorkBuddy account. The browser calls the cloud application’s model service. The PS5 hosts the UI and approved file operations. No desktop helper is needed.
 
@@ -67,6 +67,8 @@ node tests/workbuddy.test.cjs
 ```
 
 ## 简体中文
+
+[返回中文 README](../README.zh-CN.md)
 
 此适配器允许已配对的 HTTPS 浏览器用 WorkBuddy 个人账号登录你配置的 WorkBuddy Cloud 云应用。模型调用由浏览器直接发给云应用。网页和审批后的文件操作仍由 PS5 提供，无需电脑常驻。
 

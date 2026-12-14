@@ -141,7 +141,7 @@
 
 ## 同源码 C 服务的端到端检查
 
-这组测试使用 tests/verify_elf.py 的流程，目标切换为 dist/ps5-ai-agent-host，状态断言识别 Desktop C。仓库内 Linux Go 二进制也单独运行原套件，通过 78/78；逐项记录见 [Linux ELF 测试报告](TEST-RESULTS.md)。
+这组测试使用 tests/verify_elf.py 的流程，目标切换为 dist/ps5-ai-agent-host，状态断言识别 Desktop C。仓库内 Linux Go 二进制也单独运行原套件，通过 78/78；逐项记录见 [Linux ELF 测试报告](linux-elf.md)。
 
 | 测试内容 | 测试步骤 | 测试结果 |
 |---|---|---|

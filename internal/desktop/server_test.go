@@ -1,12 +1,15 @@
-package main
+package desktop
 
 import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
+
+var api = server{assets: os.DirFS("../..")}.api
 
 type stubTransport func(*http.Request) (*http.Response, error)
 

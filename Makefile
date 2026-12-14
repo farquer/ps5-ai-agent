@@ -1,10 +1,12 @@
 VERSION_TAG := $(shell cat VERSION)
 BIN         := dist/ps5-ai-agent.elf
 HOST_BIN    := dist/ps5-ai-agent-host
+LINUX_BIN   := dist/ps5-ai-agent-linux-amd64.elf
 PYTHON      ?= python3
 HOST_CC     ?= cc
 
-ifeq ($(filter host test-quick test-host test-integration test-reliability test-sanitize fetch clean,$(MAKECMDGOALS)),)
+NO_SDK_GOALS := host linux test-linux test-docs test-quick test-host test-integration test-reliability test-sanitize fetch clean
+ifneq ($(filter-out $(NO_SDK_GOALS),$(or $(MAKECMDGOALS),all)),)
   ifndef PS5_PAYLOAD_SDK
     $(error PS5_PAYLOAD_SDK is undefined)
   endif
@@ -33,6 +35,20 @@ HOST_OBJS := $(patsubst %.c,.build/host/%.o,$(SRCS))
 all: $(BIN) verify
 
 host: $(HOST_BIN)
+
+.PHONY: linux test-linux test-docs
+linux: $(LINUX_BIN)
+
+$(LINUX_BIN): go.mod main.go $(filter-out %_test.go,$(wildcard internal/desktop/*.go)) VERSION $(wildcard web/* skills/*/SKILL.md)
+	@mkdir -p dist
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -o $@ .
+
+test-linux: linux
+	go test -count=1 ./...
+	$(PYTHON) tests/verify_elf.py
+
+test-docs:
+	$(PYTHON) tests/verify_docs.py
 
 fetch:
 	./scripts/deps.sh fetch
@@ -83,7 +99,7 @@ dist/ps5-ai-agent-probe.elf: tools/startup-probe.c src/boot.h src/agent.h VERSIO
 verify: $(BIN)
 	./scripts/verify-elf.sh $(BIN)
 
-test-host: $(HOST_BIN)
+test-host: $(HOST_BIN) test-docs
 	$(PYTHON) tests/verify_native.py
 	$(PYTHON) tests/verify_startup.py
 	$(PYTHON) tests/verify_boot.py
@@ -139,4 +155,4 @@ test-reliability: $(HOST_BIN)
 	$(PYTHON) tests/verify_endurance.py --soak-seconds $(SOAK_SECONDS)
 
 clean:
-	rm -rf .build gen $(BIN) $(BIN).sha256 $(HOST_BIN) dist/ps5-ai-agent-probe.elf dist/ps5-ai-agent-probe.elf.sha256
+	rm -rf .build gen $(BIN) $(BIN).sha256 $(HOST_BIN) $(LINUX_BIN) dist/linux-test-results.md dist/ps5-ai-agent-probe.elf dist/ps5-ai-agent-probe.elf.sha256

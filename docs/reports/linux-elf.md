@@ -1,6 +1,8 @@
-# 现有 ELF 验证报告
+# Linux ELF 历史验证报告
 
-SHA-256：`7f9fbf6513e13f7eab1188a5b521dda146781ea22920eaf2e85eb6338c9f5ff2`。直接启动仓库中的 Linux x86-64 ELF。配置写入隔离的临时目录。九家供应商由本地 HTTPS 测试服务响应，使用临时证书和测试密钥。GitHub 响应在浏览器中模拟。
+这份记录对应当时的 Linux 构建。当前版本在仓库根目录运行 `make test-linux`，结果保存在 `dist/linux-test-results.md`。
+
+SHA-256：`7f9fbf6513e13f7eab1188a5b521dda146781ea22920eaf2e85eb6338c9f5ff2`。当时直接启动仓库中的 Linux x86-64 ELF。配置写入隔离的临时目录。九家供应商由本地 HTTPS 测试服务响应，使用临时证书和测试密钥。GitHub 响应在浏览器中模拟。
 
 | # | 场景 | 预期 | 实际 | 结果 |
 |---:|---|---|---|---|
@@ -85,4 +87,4 @@ SHA-256：`7f9fbf6513e13f7eab1188a5b521dda146781ea22920eaf2e85eb6338c9f5ff2`。�
 
 未执行：真实账号鉴权和计费、真实模型输出质量、远端发行版发布、PS5 真机启动和文件访问。
 
-复现：在仓库根目录执行 `python3 tests/verify_elf.py`，需要 Python 3、Playwright、Chromium、OpenSSL 和空闲的 3010 端口。
+当前构建和测试步骤见[中文指南](../../README.zh-CN.md#linux--go-版本)。

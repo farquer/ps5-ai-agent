@@ -1,9 +1,14 @@
-.deps/
-.build/
-gen/
-dist/ps5-ai-agent.elf
-dist/ps5-ai-agent.elf.sha256
-dist/ps5-ai-agent-host
+# Build products and dependency cache
+/.build/
+/.deps/
+/gen/
+/dist/
+/ps5-ai-agent
+/ps5-payload-sdk.zip
+
+# Local test and editor state
 __pycache__/
-dist/ps5-ai-agent-probe.elf
-dist/ps5-ai-agent-probe.elf.sha256
+*.py[cod]
+.pytest_cache/
+.venv/
+.DS_Store
