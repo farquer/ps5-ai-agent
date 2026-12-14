@@ -199,10 +199,28 @@ def exercise(browser,tmp,data,lan):
     post('/api/edit',dict(req,model=MODELS[0]),415,lan)
     post('/api/edit',dict(req,image='https://example.invalid/x'),422,lan)
     assert len(calls)==6
-    post('/api/edit',dict(req,provider='Claude',model='claude-sonnet-4-6'),origin=lan)
+    post('/api/edit',req,409,lan)
+    def reviewed(provider,model):
+        data=dict(shot,provider=provider,model=model)
+        token=post('device/capture',data,origin=lan)
+        time.sleep(.02)
+        (gallery/'current.png').write_bytes(png)
+        review=post('device/preview',dict(data,**token),origin=lan)
+        assert review['data']==url.split(',')[1]
+        return dict(req,provider=provider,model=model,proof=review['proof'])
+    claude=reviewed('Claude','claude-sonnet-4-6')
+    post('/api/edit',claude,409)
+    post('/api/edit',dict(claude,model='claude-opus-4-6'),409,lan)
+    other='data:image/jpeg;base64,'+base64.b64encode(b'\xff\xd8\xff'+b'A'*20+b'\xff\xd9').decode()
+    post('/api/edit',dict(claude,image=other),409,lan)
+    assert len(calls)==6
+    post('/api/edit',claude,origin=lan)
+    post('/api/edit',claude,409,lan)
+    assert len(calls)==7
+    print('PASS image proof bound to owner, provider, model and exact bytes; forged and replayed uploads rejected')
     img=calls[-1]['messages'][0]['content'][1]
     assert img['source']['media_type']=='image/png' and base64.b64decode(img['source']['data'])==png
-    post('/api/edit',dict(req,provider='OpenAI / Codex',model='gpt-5-codex'),origin=lan)
+    post('/api/edit',reviewed('OpenAI / Codex','gpt-5-codex'),origin=lan)
     assert calls[-1]['input'][0]['content'][1]==dict(type='input_image',image_url=url)
     permission('off')
     post('/api/edit',req,409,lan)
