@@ -15,7 +15,7 @@ button:disabled,option:disabled{cursor:default;opacity:.65}
 #volumeInfo{margin-bottom:0;font-weight:600}
 #fanPanel{margin:.8rem 0}
 #backupState{margin-top:0}
-#approvalPlan,#providerInfo,#wbGuide{font-size:.94rem}
+#providerInfo,#wbGuide{font-size:.94rem}
 #models button,#editor button{margin:.35rem 0}
 #notice:not(:empty){border-left:3px solid var(--accent);padding:.6rem 1rem;background:var(--panel)}
 button,.button{max-width:100%;overflow-wrap:anywhere}

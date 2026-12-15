@@ -72,8 +72,9 @@
     policyState.textContent = !state ? tr('策略不可用','Policy unavailable') :
       [local ? tr('本机管理','Local control') : tr('仅主机可更改','Change on console only'),
        state.scope + (state.directory ? '/'+state.directory : ''),
-       allowed() ? state.agentAccess === 'write' && state.allowAI ? tr('AI 可直接修改','Direct AI changes') :
-         tr('编辑器可审批写入','Editor writes with approval') : tr('只读','Read-only'),
+       !state.allowAI || state.agentAccess === 'off' ? tr('PS5 操作已关闭','PS5 actions off') :
+       allowed() && state.agentAccess !== 'read' ? state.agentAccess === 'write' ? tr('AI 可直接修改','Direct AI changes') :
+         tr('写入前询问','Ask before changes') : tr('只读','Read-only'),
        temporary() ? (state.access === 'once' ? tr('剩余 1 次','One left') :
          Math.ceil((deadline-performance.now())/60000)+tr(' 分钟',' min')) : '',
        state.allowAI ? '' : tr('模型请求已禁用','Model requests disabled')].filter(Boolean).join(' · ');
@@ -95,9 +96,9 @@
       toolMessage = '';
       snapshot = null;
       $('readings').textContent = '';
-      if (consoleFile || reportMode || $('editor').hidden) clearFile();
+      clearFile();
       document.dispatchEvent(new Event('agent-permissions'));
-    } else if (changed && consoleFile && !writing) clearFile();
+    }
     showPolicy();
     showChat();
     if (changed) render();
@@ -214,7 +215,7 @@
   }
   function reason(e) {
     const msg = String(e.message);
-    if (['policyDenied','policyOffline','policyStorage','policyOrigin','policyChanged','profileStorage','catalogUnavailable']
+    if (['disabledSkill','policyDenied','policyOffline','policyStorage','policyOrigin','policyChanged','profileStorage','catalogUnavailable']
         .some(key => msg.startsWith(t(key)))) return msg;
     if (/40[13]|Missing provider or key/.test(msg)) return tr('检查密钥和模型访问权限','Check credentials and model access');
     if (/402/.test(msg)) return tr('检查账户余额','Check account balance');
@@ -318,7 +319,7 @@
   const actions = add(composer,'div','chatActions');
   const screenButton = add(actions,'button','chatScreen');
   const files = window.ChatFiles.install({
-    chat,composer,actions,message,tr,policy:()=>state,writable:()=>agentWritable(),
+    chat,bar,composer,actions,message,tr,policy:()=>state,writable:()=>agentWritable(),
     ready:()=>!!loaded && !working && !ticket && !attachment && agentEnabled(),
     refresh:showChat,restore:target=>runAction(true,'',target)
   });
@@ -495,6 +496,8 @@
     if (!message.value) message.style.height = '';
     for (const node of [send,forget,clear,commit,erase,cancel,message,include,project,prefs,remember])
       node.disabled = working || !loaded;
+    // Opening notes hides the approval controls, so keep them accessible while a turn runs.
+    notebookToggle.disabled = working;
     reload.disabled = working;
     updateSend();
     dismiss.disabled = working;
@@ -586,7 +589,7 @@
     const user = message.value.trim() || (selected.length ? tr('请分析所选文件。','Review the selected files.') : '');
     const restoring=version || undoTarget;
     const prompt=restore ? (version ? tr('恢复历史版本','Restore a backup') : undo.textContent) :
-      selected.length ? selected.map(window.ChatFiles.name).join(' · ')+'\n'+user : user;
+      selected.length ? selected.map(window.ChatFiles.displayName).join(' · ')+'\n'+user : user;
     if (selected.length && !$('model').value.trim()) {
       response.textContent=tr('请点「选择模型」，附件会保留。','Choose a model. Your selection will stay attached.');
       return;
@@ -603,7 +606,7 @@
     showChat();
     try {
       draw(prompt);
-      const answer = await window.ChatAgent.run({user,restore:restore ? restoring : null,rev,valid,tr,selected,
+      const answer = await window.ChatAgent.run({user,restore:restore ? restoring : null,rev,valid,tr,selected,skill:files.skill(),
         tool,authorize,writable:agentWritable,progress:text => { response.textContent = text; }});
       if (answer.picker) {
         draw();

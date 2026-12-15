@@ -87,8 +87,10 @@ require('../web/chat-files.js');
     assert.ok(!matches(file,search(q)),q);
   for (const q of ['帮我找一个好玩的游戏','找出文件里的内容','修改 settings.ini','请帮我分析日志','Find and edit foo.json','What is a config file?'])
     assert.equal(search(q),null,q);
-  for (const q of ['查看最近修改过的文件','你改了哪些文件','查看文件修改历史','Show recent changes'])
+  for (const q of ['历史版本','History','修改历史','查看最近修改过的文件','你改了哪些文件','查看文件修改历史','Show recent changes'])
     assert.equal(search(q),'最近修改',q);
+  for (const q of ['操作记录','查看文件操作记录','Show file activity','Open activity'])
+    assert.equal(search(q),'操作记录',q);
   assert.equal(search('查询风扇转速'),null);
   console.log('PASS bilingual local filename, app, scope and configuration search without intercepting edits or questions');
 }

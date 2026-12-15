@@ -154,7 +154,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
   }
   async function open(ticket,textOnly=false,snapshot) {
     if (!native() || !policy() || document.hidden || opening || quickOrigin || blocked() ||
-        generating || writing || pending || !$('approval').hidden || $('app').hidden) return;
+        generating || $('app').hidden) return;
     opening=true;
     const id=++instance, revision=policy().revision, pref=snapshot || settings;
     const current=()=>id===instance && local() && agentEnabled() && policy().revision===revision &&
@@ -184,13 +184,13 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
       message.focus();
       if (!current() || !pref.attach) return;
       if (event && event.code!==200) {
-        response.textContent=event.code===412 ? tr('账号检查中断，截图已丢弃。可继续文字对话，或点 ＋ 重新截图。','Account check interrupted. Image discarded. Continue with text or retry with +.') :
+        response.textContent=event.code===412 ? tr('账号检查中断，截图已丢弃。可继续文字对话，或点「截图」重试。','Account check interrupted. Image discarded. Continue with text or retry with Image.') :
           event.code===424 ? tr('视觉模型已改变，请重新保存快捷设置。可继续文字对话。','Vision model changed. Save the shortcut again. Text chat is available.') :
           event.code===423 ? tr('已有截图请求，可继续文字对话。','Capture busy. Text chat is available.') :
           event.code===507 ? tr('相册扫描未完成，未选择图片。','Gallery scan incomplete. No image selected.') :
           event.code===422 ? tr('多张截图时间相同，请重新截图。','Several images have the same time. Please retry.') :
           event.code===503 ? tr('无法访问主机相册。','Gallery unavailable.') :
-          event.code===408 ? tr('未收到新截图，可点 ＋ 重试。','No new screenshot. Retry with +.') :
+          event.code===408 ? tr('未收到新截图，可点「截图」重试。','No new screenshot. Retry with Image.') :
           tr('截图不可用，请使用 4 MiB 以内的 JPEG 或 PNG。','Capture unavailable. Use JPEG or PNG up to 4 MiB.');
         return;
       }
@@ -224,7 +224,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
       e.preventDefault();
       quit();
     } else if (quickOrigin && e.key==='Tab') {
-      const items=Array.from(box.querySelectorAll('button,textarea,input,summary,[tabindex]')).filter(n=>!n.disabled && n.getClientRects().length);
+      const items=Array.from(box.querySelectorAll('button,textarea,input,select,summary,[tabindex]')).filter(n=>!n.disabled && n.getClientRects().length);
       const i=items.indexOf(document.activeElement);
       if (i<0 || i===(e.shiftKey ? 0 : items.length-1)) {
         e.preventDefault();

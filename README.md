@@ -8,9 +8,9 @@ PS5 AI Agent is a bilingual file and status assistant built for PS5. The native 
 
 Load **`ps5-ai-agent.elf`** for normal use. If the service does not start, see [startup checks and the optional diagnostic ELF](docs/STARTUP-CHECK.md).
 
-**New in v0.5.7**  Find PS5 files in chat, attach them to a message and review or restore earlier versions. Try “Find config files” or tap **Files**. No paths to type.
+**New in v0.5.8** · File tasks now live in **Chat & memory**. Ask “Find config files” or tap **Files**. Open **History** for backups, rollback and activity. The standalone editor has been removed.
 
-**[Download v0.5.7](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.7)** and its matching SHA-256 file. This release targets PS5 13.60. Console testing is pending. See the [v0.5.0 simulation report and device checklist](docs/reports/simulation-v0.5.0.md) and [earlier v0.4.2 results](docs/reports/acceptance-v0.4.2.md).
+**[Download v0.5.8](https://github.com/farquer/ps5-ai-agent/releases/tag/v0.5.8)** and its matching SHA-256 file. This release targets PS5 13.60. Console testing is pending. See the [v0.5.0 simulation report and device checklist](docs/reports/simulation-v0.5.0.md) and [earlier v0.4.2 results](docs/reports/acceptance-v0.4.2.md).
 
 ## Run on the PS5
 
@@ -43,7 +43,8 @@ The running process checks the listening sockets every five seconds and probes l
 1. In **Chat & memory**, send “Find demo config files”, “Find fan config files” or “List workspace logs”. Or tap **Files** beside the composer. Common English and Chinese queries search local file names, apps and types without a model or typed paths. This does not search the contents. Enable AI console actions and model requests. The default **Ask before changes** allows selecting app settings.
 2. Tap a PS5 file to attach it. Check the app and folder for duplicate names. Tap × to remove it or **Files** to add more. **Send** reads the latest contents and shares them with the selected model. Attachment turns stay out of shared memory. Avoid credentials and personal data.
 3. Attach one editable file, ask “Change the language to Chinese. Keep other settings.” and approve if prompted. AI edits support one file up to 64 KiB. Multiple files, workspace logs and larger files are for analysis only. Select up to six files with at most 1 MiB of combined document data. Send screenshots separately.
-4. Look for **Written and verified**. Open **History and rollback** below the reply or **Files → Changes**. Select a backup, compare the text and choose **Restore this version**. Approve if prompted. The console keeps up to five backups per file. Backups for accessible files in the scan remain available after restart. Restore checks for conflicts and needs no model.
+4. Look for **Written and verified**. Open **History** at the top of chat and select the file, or use **History and rollback** below the reply. Select a backup, compare the text and choose **Restore this version**. Approve if prompted. The console keeps up to five backups per file. Backups for accessible files in the scan remain available after restart. Restore checks for conflicts and needs no model.
+5. Open **History → Activity** or send “Show file activity” to review reads, writes, version lookups and restores. Select **Failures only** to narrow the list. Entries contain the operation, target, time and result.
 
 ### Run console actions in chat
 
@@ -53,7 +54,7 @@ The running process checks the listening sockets every five seconds and probes l
 
 The agent can discover existing UTF-8 text and configuration files up to 64 KiB in `/data/ps5-ai-agent/workspace/`, existing app configurations under `/data/homebrew/<app>/` (`.ini`, `.cfg`, `.conf`, `.toml`, `.json`, `.yaml`, `.yml`) and the active `fan_control.ini` described below. Each edit acts on one file at most. Specify the app or filename if ambiguous. The service checks permissions and the file revision again, backs up the file, writes it and reads it back. Verification covers the stored text. The app decides when and how to apply a setting.
 
-**Use only on a trusted subnet.** Every client can use saved keys and submit its own approval. A browser prompt does not authenticate a person. A model-assisted action can make up to five requests, sharing the question, requested readings, candidate paths (up to 160) and the selected file contents. The write prompt appears after the model has read the file. Action and image turns are excluded from shared memory and ordinary conversation context. Credential filters cannot identify every secret. Keep private files outside the supported areas. The manual editor has separate permissions.
+**Use only on a trusted subnet.** Every client can use saved keys and submit its own approval. A browser prompt does not authenticate a person. A model-assisted action can make up to five requests, sharing the question, requested readings, candidate paths (up to 160) and the selected file contents. The write prompt appears after the model has read the file. Action and image turns are excluded from shared memory and ordinary conversation context. Credential filters cannot identify every secret. Keep private files outside the supported areas.
 
 **Review changes.** In Ask before changes, scroll the confirmation card to inspect the full replacement, including long values. Use Cancel or Escape to reject it. Leaving chat dismisses a pending approval. The local version and status commands work without a configured model.
 
@@ -63,14 +64,14 @@ The agent can discover existing UTF-8 text and configuration files up to 64 KiB 
 
 ### Quick chat on PS5 (experimental)
 
-**v0.5.7** — Press both sticks on one controller and hold **L3 + R3 for 350 ms**. Release and hold again to close the panel. A continuous press toggles it once. This binding is fixed. Saving again removes the obsolete button choice from local settings. The ELF runs independently. Other active applications can respond to the same shortcut.
+**v0.5.8** — Press both sticks on one controller and hold **L3 + R3 for 350 ms**. Release and hold again to close the panel. A continuous press toggles it once. This binding is fixed. Saving again removes the obsolete button choice from local settings. The ELF runs independently. Other active applications can respond to the same shortcut.
 
 1. In the local Media shortcut, open **Settings → Quick chat**. Enable the controller shortcut and save. Controller polling starts only when enabled and AI console access is available. Only the loopback UI can configure or claim a shortcut. The file `/data/ps5-ai-agent/quick-chat.json` stores preferences and optional model identifiers, without an API key.
 2. For images, first save a supported vision model under **Models**. Enable **Wait for a new screenshot** and save the shortcut again. While waiting for the prompt, keep the desired screen visible. Hold **Create** within 12 s using the console's standard capture mapping. Automatic captures can also reach the gallery, so check the preview. Only **Send image** shares it with the model. The photo stays in Media Gallery. An unclaimed handoff expires in 45 s.
 3. Inside the assistant, use **Ctrl + Shift + Space** or **Open quick chat**. In-page capture uses the normal 45 s Create prompt. Press **Esc**, **Close** or ○ when the browser reports a standard gamepad to dismiss the window. Closing clears the preview. Return to the game using PS5 controls.
 4. The floating panel is inside the assistant. From a game the payload can request the PS5 system browser at `127.0.0.1:3010` if ordinary controller reads work in the background. The game can still receive those buttons. Background delivery, launch, focus return and the capture timing on 13.60 require hardware verification. There is no game overlay or silent screen recording. If the chord is unavailable, open the assistant from Media, or on a phone choose **＋** before taking the screenshot with Create.
 
-**Diagnosing a controller shortcut** — v0.5.5 shows one generic error. In v0.5.7, wait a few seconds after saving and read **Settings → Quick chat** on the PS5. A saved setting confirms persistence only. If the page shows `scePadGetHandle=0x80920008` and `scePadOpen=0x809B0081`, the background service has no controller handle. A DualSense can still work in the system UI. “On this page only” requires a standard gamepad reported by the focused browser. Send only the status line or the corresponding `Quick chat:` line from `/data/ps5-ai-agent/startup.log`. See [13.60 evidence](docs/PS5-REFERENCES.md#controller-diagnostics).
+**Diagnosing a controller shortcut** — v0.5.5 shows one generic error. In v0.5.8, wait a few seconds after saving and read **Settings → Quick chat** on the PS5. A saved setting confirms persistence only. If the page shows `scePadGetHandle=0x80920008` and `scePadOpen=0x809B0081`, the background service has no controller handle. A DualSense can still work in the system UI. “On this page only” requires a standard gamepad reported by the focused browser. Send only the status line or the corresponding `Quick chat:` line from `/data/ps5-ai-agent/startup.log`. See [13.60 evidence](docs/PS5-REFERENCES.md#controller-diagnostics).
 
 The listener follows the foreground user. It reuses an existing controller handle when available. After changing users or reconnecting the controller, release the chord before trying again. If the same account takes too long to verify during capture, the image is discarded and the text window can still open. An observed account change, sign-out or resume invalidates the old request.
 
@@ -82,11 +83,11 @@ For a targeted check after installing the test dependencies below, run `make tes
 
 ### First local edit and recovery
 
-Open **Files** or **Assistant → Browse PS5 files** and select a filename. For a first test, use a file manager to put a harmless `preferences.ini` in `/data/ps5-ai-agent/workspace/` with two lines, `title=Start` and `language=en`. Refresh the list. Manual editing works offline without a model.
+Use an existing file manager to put a harmless `preferences.ini` in `/data/ps5-ai-agent/workspace/` with two lines, `title=Start` and `language=en`. Configure a model and keep **Ask before changes** enabled.
 
-1. Change `title=Start` to `title=Test`, review, then reject. Confirm the original still contains `Start`.
-2. Review again and allow one write. Reopen to verify `Test` on disk.
-3. Select **Preview previous version** and check the exact destination and both versions. Approve once to restore `Start`. The version just replaced becomes the next recovery point, even across a service restart.
+1. In **Chat & memory**, tap **Files**, select `preferences.ini` and keep **Automatic action**. Send “Change title=Start to title=Test. Keep other lines.” Choose **Cancel** and verify that the file still contains `Start`.
+2. Send again, check the target and changes, and choose **Allow once**. Look for **Written and verified**.
+3. In **History**, choose the file and a backup. Verify that the current value is `Test` and the backup contains `Start`. Choose **Restore this version** and confirm. The replaced version becomes the next recovery point, even across a restart.
 
 **Console browser**  Use the direction keys to move focus. Both the PS5 and phone show the console inventory. On the console you can paste skill text, inspect diagnostic JSON and check verified update paths. A phone or computer can also download diagnostic reports and updates.
 
@@ -96,7 +97,7 @@ Open **Files** or **Assistant → Browse PS5 files** and select a filename. For 
 
 Check `/data/ps5-ai-agent/startup.log` **before restarting**. On a writable volume, the preceding private log is kept as `startup.previous.log`. The log records the version, HTTP bind result, LAN address and Media registration. If missing, check the loader result, checksum and data directory access. A busy loopback port is retried every five seconds. Provider TLS is initialized when a model request needs it. The LAN listener retries independently of the local UI.
 
-- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, the version of the loaded ELF (currently `v0.5.7` for a source build), `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
+- On the PS5 open `http://127.0.0.1:3010/api/status`. On a phone use `http://<PS5-IP>:3010/api/status`. Expect `service=ps5-ai-agent`, `platform=PS5`, the version of the loaded ELF (currently `v0.5.8` for a source build), `local=ready` and `shortcut=registered` for a new registration. `shortcut=cached` indicates a previous receipt. Verify the tile visually in both cases. Expect `lanMode=direct`, `lan=ready` and `lanUrl` matching the console IP. If `lan=waiting`, check that the console has a private IPv4 address and port 3010 is available. The service checks again every five seconds.
 - The root should return HTTP 200. Even unknown routes carry `X-PS5-AI-Agent` in this build. A 404 alone cannot identify which server or path answered the v0.4.1 request.
 - `local=retrying` means the listener could not bind. Initial Media registration waits for loopback 3010. If another service owns that address, a previous tile could open that service. Confirm the service ID before entering any key. For `shortcut=failed`, look for the installer result in the log. `launcher.registered` only records an earlier success. If you can open the loopback UI and the tile is missing, use **Diagnostics** to review the launcher and confirm a retry for `AIAG03010`. A single-title installer may be unavailable. When the loopback UI is inaccessible, remove only the `launcher.registered` receipt from this project's data directory and reload to request registration again.
 - Only for optional WorkBuddy HTTPS, `key_permissions` means check the private file and mode. `certificate_ip_mismatch` means the address differs from the certificate. For `key_mismatch` or `client_ca_invalid` recheck the complete matching set. For `certificate_time` check the console clock and certificate dates. For `bind` check the assigned IP and port availability.
@@ -109,9 +110,9 @@ Check `/data/ps5-ai-agent/startup.log` **before restarting**. On a writable volu
 | Verify a model | In **Models**, select a provider and enter a key or reuse one saved on the console. Check the catalog first. A listed model can still reject generation. The second button sends a fixed short request, measures latency and can incur a charge. It sends no chat, notes or files. |
 | Chat and act | In **Chat & memory**, use **Send**. Check **Include context** for a single message to attach displayed notes and recent ordinary turns. |
 | Keep context | Save project notes and response preferences explicitly. Recording future turns requires opting in and saving. Up to 12 turns are kept within 128 KiB. Only complete turns are stored. The input limits in UTF-8 bytes are 4,096 for project or question, 2,048 for preferences and 16,384 per recorded answer. An oversized or rejected save leaves the last saved data in place. |
-| Analyze several files | In **Files**, choose **Analyze multiple** and select up to six files. Preview the numbered contents and question before sending. The combined input limit is 1 MiB. Analysis is read-only. Exit selection to edit one file. |
+| Analyze several files | Tap **Files** in chat to attach up to six files. Send includes numbered filenames and contents up to 1 MiB combined. Multiple attachments are read-only. Keep one attachment to request edits. |
 | Restore and review activity | Open a file’s versions, preview the selected version, then confirm. The newest backup and up to four older versions are retained per target. The activity view shows the most recent accessible operations from a 100-entry audit, including failures. It stores identifiers, timestamps and results without file text. |
-| Limit access | In **Settings** on the PS5, make files read-only or disable model requests. Save before temporarily allowing one successful write or 30 minutes of approved edits. Grants apply to all clients, can be revoked and expire on restart. Saving preserves existing scope and directory restrictions, which are hidden in this UI. |
+| Limit access | In **Settings** on the PS5, make files read-only or disable model requests. Save before temporarily allowing one successful write or 30 minutes of access under the current action policy. Grants apply to all clients, can be revoked and expire on restart. Saving preserves existing scope and directory restrictions, which are hidden in this UI. |
 | Manage skills | Open **Skills** to inspect text, enable, disable, preview, update or reset a skill. Expand **Import or update locally** to add a custom skill or import UTF-8 Markdown with the four-line header below, a nonempty body and a total size of at most 16 KiB. Up to eight additional IDs beginning with `user-` are accepted. Review the full prompt before applying it locally. No scripts or shell commands are executed. |
 | Check for updates | In **Updates**, select **Check for updates**. A newer stable release with a GitHub SHA-256 enables **Update now**. |
 | Apply an update | On PS5, **Update now** verifies and stages the ELF in `updates/`. Load the displayed path with your payload manager to switch versions. Two staged slots are retained. On a phone it downloads the verified file to that device. |
@@ -188,7 +189,7 @@ The build runs these steps.
 4. The sources are compiled with `prospero-clang` (`-Os`, ThinLTO, `-Wall -Wextra -Werror`) and linked with `--gc-sections --strip-all`.
 5. `scripts/verify-elf.sh` checks the artifact and writes `dist/ps5-ai-agent.elf.sha256`.
 
-The PS5 output is `dist/ps5-ai-agent.elf`. GitHub Actions builds release assets with SDK v0.50 and Clang 18. The v0.5.7 cloud verification uses LLVM 19. Toolchain changes can change the checksum.
+The PS5 output is `dist/ps5-ai-agent.elf`. GitHub Actions builds release assets with SDK v0.50 and Clang 18. The v0.5.8 cloud verification uses LLVM 19. Toolchain changes can change the checksum.
 
 Releases are produced by `.github/workflows/release.yml`: pushing a `v*` tag installs clang/lld 18 on Ubuntu 24.04, downloads SDK v0.50 (SHA-256 checked), runs the build, documentation, startup, LAN, controller and screenshot checks, and attaches `ps5-ai-agent.elf` and its `.sha256` file to the GitHub release. Tags ending in `-rc.N` are prereleases. Always use the checksum attached to the same build.
 
@@ -261,15 +262,6 @@ For optional online source checks run `python3 tests/verify_references.py`. To t
 
 The accelerated day changes only the permission clock of a test binary. It cannot measure a day of real uptime, thermal behavior or power interruptions. Interrupted file writes can leave hidden `.agent-*` temporary files. These are ignored to avoid deleting unrelated files. Inspect them offline before deciding whether to remove them.
 
-## Edit a file
-
-In v0.5.7, the console and LAN pages share a single PS5 file editor. No local file selection or download is needed on the phone.
-
-1. In **Files**, filter by name, path or scope. Click a filename to open it. Check the directory below the name for duplicates.
-2. Type in **Proposed text**. For optional help, expand **Analyze or edit with AI**, describe a change or select a skill, then choose **Allow sending and generate draft**. This sends the original and instructions to the selected model and can incur charges.
-3. Choose **Review changes** and check the path, changed lines and both texts. **Reject** returns to editing. **Allow once and write back** checks the revision, backs up the file, writes it and rereads the result. If another client changed it, choose **Reopen and compare with draft**. Check the latest contents against your draft before approving again. The service never retries a conflicting write automatically.
-4. **Back to files** returns to the filtered list. For unsaved edits choose **Keep editing** or **Discard changes**. To undo, preview the previous version in the editor or open **Versions** in the list.
-
 ## Console tools in the native service
 
 [v0.5.0 simulation report and console checklist](docs/reports/simulation-v0.5.0.md)
@@ -279,17 +271,16 @@ When you open **Assistant**, the console automatically reads its sensors and sca
 | Task | How to use it |
 |---|---|
 | Authorize a workspace file | Place the file or its folder under `/data/ps5-ai-agent/workspace/` and refresh. The first inventory creates this directory. The scan includes up to 1,024 directory entries and 12 nested levels. A partial scan is labelled. |
-| Optional manual editor access with AI actions off | In File Manager, create `/data/ps5-ai-agent/console-files.txt`. Put one path relative to `/data/homebrew/` on each line, for example `my-app/config/settings.ini`. Refresh the inventory and select the displayed absolute path. Remove the line to revoke access. The service reads the first 64 lines, accepts lists up to 64 KiB, and requires group/other write permission to be off (e.g. mode 0644). The agent’s own directories are excluded. |
-| Edit a console file | Click its filename to edit directly. Editor writes always require confirmation, including when chat has direct write permission. |
-| Edit fan settings | With an existing `fan_control.ini`, the first available USB slot from `/mnt/usb0` to `/mnt/usb7` takes priority, followed by `/data/fan_control.ini`. The list shows the resolved path. Edit, for example, `show_status=1`. The agent verifies only the saved bytes. Check for a reload in **ps5-fan-control** separately. On recognized USB volumes the service skips a redundant mode change only when device, owner and permissions match. |
+| Edit a console file | Attach one file in chat and keep **Automatic action**. Describe the change. If another client edits the file, reread it and check the new proposal. |
+| Edit fan settings | With an existing `fan_control.ini`, the first available USB slot from `/mnt/usb0` to `/mnt/usb7` takes priority, followed by `/data/fan_control.ini`. Attach the file in chat and ask to set `show_status=1`. The agent verifies only the saved bytes. Check for a reload in **ps5-fan-control** separately. On recognized USB volumes the service skips a redundant mode change only when device, owner and permissions match. |
 
 **Recovery and log review.** The service keeps the newest previous version in `backups/` and up to four earlier revisions in `history/` (`0700` directory, `0600` files). Backups contain plaintext and a target and content digest. Anyone authorized to read a target can also view its available history. Revoking a grant blocks access through the API but leaves the backup on disk. If backup validation or staging fails, the edit is blocked. The backup and target are replaced separately. Power loss across two volumes cannot be handled as one atomic transaction. Restore checks the current revision, previous revision, grant and active path again. A 409 means to reopen and review again.
 
-Select **Review a file or log (read-only)** to ask about the original. Check for secrets before sending. Authorized `.log` files only allow analysis. The service rejects writes and restores to logs. The fan configuration shortcut proposes a change to `show_status` only. Approval and readback confirm the file contents. The live fan application must pick them up separately.
+With a single attachment, choose a read-only skill to see a response in chat. Enabled custom skills are also available. Select **Automatic action** again to request edits. Check for secrets before sending. The service rejects writes and restores to logs.
 
 The status panel shows data-volume usage and the first active non-loopback IPv4 address if available. It omits that address from the AI snapshot. A local address alone cannot verify Internet access. Failed optional hardware readings are marked unavailable.
 
-Workspace edits accept regular, single-link UTF-8 files up to 1 MiB with extensions `.ini .cfg .conf .toml .json .yaml .yml .txt .md`. The inventory skips hidden entries and symbolic links. Provider keys and pairing files live in sibling directories. Fan writes validate `enable`, `show_status`, `use_fahrenheit` (0 or 1), `interval` (1–3600 seconds), `target_temperature` (30–90 °C or 86–194 °F), and `xmb_target_temperature` (same range, or 0 to disable). An unsupported setting, duplicate key, or out-of-range value rejects the draft. Approved writes use a same-directory temporary file, a source revision check, and atomic rename.
+Workspace attachments accept regular, single-link UTF-8 files up to 1 MiB with extensions `.ini .cfg .conf .toml .json .yaml .yml .txt .md`. The inventory skips hidden entries and symbolic links. Provider keys and pairing files live in sibling directories. Fan writes validate `enable`, `show_status`, `use_fahrenheit` (0 or 1), `interval` (1–3600 seconds), `target_temperature` (30–90 °C or 86–194 °F), and `xmb_target_temperature` (same range, or 0 to disable). An unsupported setting, duplicate key, or out-of-range value rejects the draft. Approved writes use a same-directory temporary file, a source revision check, and atomic rename.
 
 The native C service implements these console APIs. The desktop C build exercises the same file operations. Hardware getters are PS5-specific. The Go desktop build offers browser-import editing. Run `make test-integration` with port 3010 free. The UI suite needs Python Playwright and Chromium (`CHROMIUM` can specify its executable). The tests use temporary files, HTTPS provider fixtures and simulated USB directories. Console 13.60 sensor readings, USB filesystem writes and live fan-app reload require hardware verification.
 
@@ -316,7 +307,7 @@ Endpoints are fixed in `src/api.c`. Mbed TLS verifies servers against the embedd
 
 **Settings** offers English, Simplified Chinese and system language, plus light, dark and system theme. Preferences are per browser. **Updates** checks the latest public GitHub release. Replacing the ELF is manual. **Models** loads the provider catalog automatically.
 
-The assistant can interpret a snapshot, analyze several files together and draft changes to one file at a time. Manual edits retain separate review. Chat can write directly when enabled. There is no general shell or arbitrary control of PS5 power, display, account or network settings.
+The assistant can interpret a snapshot, analyze several files together and draft changes to one file at a time. Chat can write directly when enabled. There is no general shell or arbitrary control of PS5 power, display, account or network settings.
 
 ## Storage and security
 

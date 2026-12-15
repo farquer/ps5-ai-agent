@@ -17,178 +17,170 @@ import verify_native as native
 
 
 def exercise(page, data, app):
-    first = data / "workspace/sub/strings.ini"
-    second = data / "workspace/sub/labels.txt"
-    log = data / "workspace/current.log"
-    original = first.read_bytes()
-    unchanged = second.read_bytes()
-    errors, writes = [], []
+    from verify_policies import post
+    from verify_chat_actions import permission
+    page.set_default_timeout(6000)
+    errors, outbound = [], []
     page.on("pageerror", lambda err: errors.append(str(err)))
+    page.on("request", lambda req: outbound.append(req.url) if req.url.endswith("/api/edit") else None)
+    el = lambda name: page.locator("#"+name)
+    row = lambda term: page.locator(".chat-file-row").filter(has_text=term)
+    def start():
+        page.goto(native.ORIGIN)
+        page.locator('[data-page=memory]').click()
+        page.wait_for_function("AgentPolicy.ready()")
+        assert page.locator("nav button").count()==7
+        expect(page.locator("#files,#review,#fanDisplay,#browseFiles,#revoke,#fileDocument")).to_have_count(0)
 
-    def record(request):
-        if request.url.endswith(("/console/write", "/console/restore")):
-            writes.append(request.post_data_json)
+    ws=data/"workspace"
+    (ws/"secrets.ini").write_text("hidden")
+    for i in range(7):
+        folder=ws/("Folder"+str(i))
+        folder.mkdir()
+        (folder/"shared.ini").write_text("id="+str(i))
+    start()
+    for i in range(7):
+        el("chatFiles").click()
+        el("chatFileSearch").fill("shared.ini")
+        expect(row("shared.ini")).to_have_count(7)
+        if i==6:
+            expect(row("Folder6")).to_be_disabled()
+            el("fileTrayClose").click()
+        else:
+            row("Folder"+str(i)).click()
+    expect(el("chatAttachments").locator("button")).to_have_count(6)
+    chips=el("chatAttachments").locator("button").all_text_contents()
+    assert all(f"Folder{i}" in chips[i] for i in range(6)) and len(set(chips))==6
+    expect(el("chatAttachments")).to_contain_text("Read only")
+    assert not outbound
+    print("PASS six-file limit, duplicate names separated by parent directory, no model traffic on selection")
 
-    page.on("request", record)
-    page.set_default_timeout(8000)
-    el = lambda key: page.locator("#" + key)
-    row = lambda path: page.locator("#fList .f-row").filter(has_text=path)
-    choose = lambda path: row(path).locator('input[type="checkbox"]').check()
-    card = lambda path: page.locator("#fSession .f-card").filter(has=page.locator("h3", has_text=path))
-    files = page.locator('nav button[data-page="files"]')
-    page.goto(native.ORIGIN)
-    expect(el("consoleTools")).to_be_visible()
-    page.get_by_role("button", name="Models", exact=True).click()
+    start()
+    page.locator('[data-page=models]').click()
     el("provider").select_option("Claude")
     el("key").fill(native.KEY)
     el("model").select_option("fixture-model")
-    assert native.calls[-1][1]=="GET"
-    native.calls.clear()
-    el("saveProfile").click()
-    expect(el("profileStatus")).to_have_text("Key saved on server")
-    files.click()
-    expect(row("current.log")).to_contain_text("Read only")
-    expect(row("data.bin").locator("button")).to_be_disabled()
-    expect(el("fMode")).to_have_count(0)
-    expect(el("fAnalysis")).to_be_hidden()
-    expect(page.locator("#fList input")).to_have_count(0)
-    el("fMulti").click()
-    expect(row("data.bin").locator("input")).to_be_disabled()
-    el("fSearch").fill("SUB/")
-    expect(page.locator(".f-row")).to_have_count(2)
-    choose("strings.ini")
-    el("fSearch").fill("")
-    el("fScope").select_option("app")
-    expect(page.locator(".f-row")).to_have_count(1)
-    expect(row("Example/game.cfg")).to_be_visible()
-    el("fScope").select_option("read")
-    choose("current.log")
-    el("fInstruction").fill("Check for errors")
-    el("fPrepare").click()
-    expect(el("fSend")).to_be_visible()
-    expect(el("fSession")).to_contain_text("Claude / fixture-model")
-    assert not native.calls and not writes
-    el("fSend").click()
-    expect(el("fAnswer")).to_contain_text("title=开始")
-    expect(page.locator(".f-approve")).to_have_count(0)
-    assert len(native.calls) == 1 and "read-only" in native.calls[0][3]["system"]
-    sent = json.loads(native.calls[0][3]["messages"][-1]["content"])["document"]
-    assert json.loads(sent) == [{"file": 1, "text": original.decode()}, {"file": 2, "text": log.read_text()}]
-    assert not writes and first.read_bytes() == original and log.read_bytes() == b"ready\n"
-    el("fClose").click()
-    print("PASS nested path filtering, app scope, explicit combined read-only analysis, paths withheld")
+    page.locator('[data-page=memory]').click()
+    for name in ["strings.ini","labels.txt","current.log"]:
+        el("chatFiles").click()
+        expect(row("secrets.ini")).to_have_count(0)
+        expect(row("data.bin")).to_have_count(0)
+        row(name).click()
+    expect(el("chatFileSkill")).to_be_hidden()
+    el("chatMessage").fill("Compare these files")
+    el("chatSend").click()
+    expect(el("chatTranscript")).to_contain_text("No changes")
+    prompt=json.loads(native.calls[-1][-1]["messages"][-1]["content"])
+    assert json.loads(prompt["document"])==[
+        {"file":1,"name":"strings.ini","text":"title=Start\r\n"},
+        {"file":2,"name":"labels.txt","text":"labels"},
+        {"file":3,"name":"current.log","text":"ready\n"}]
+    assert len(outbound)==1 and not (data/"backups").exists()
+    print("PASS multi-file chat sends only numbered basenames and exact text, secret names and binary files excluded")
 
-    el("fScope").select_option("all")
-    el("fMulti").click()
-    expect(page.locator("#fList input")).to_have_count(0)
-    el("fSearch").fill("strings")
-    row("strings.ini").locator(".f-open").click()
-    expect(el("proposal")).to_have_value("title=Start\n")
-    expect(el("fBrowser")).to_be_hidden()
-    assert len(native.calls) == 1
-    page.locator("#aiOptions summary").click()
-    el("instruction").fill("Translate the title")
-    el("generate").click()
-    expect(el("fileDiff")).to_contain_text("title=开始")
-    assert len(native.calls) == 2 and not writes
-    assert json.loads(native.calls[-1][3]["messages"][-1]["content"])["document"] == original.decode()
-    el("proposal").fill("title=改动\n")
-    expect(el("approval")).to_be_hidden()
-    el("review").click()
-    expect(el("fileDiff")).to_contain_text("title=改动")
-    assert first.read_bytes() == original and not writes
-    el("allow").click()
-    expect(el("notice")).to_contain_text("verified")
-    assert first.read_bytes() == "title=改动\r\n".encode() and second.read_bytes() == unchanged
-    assert len(writes) == 1 and writes[0]["approved"] and writes[0]["path"] == "sub/strings.ini"
-    el("backToFiles").click()
-    expect(el("fSearch")).to_have_value("strings")
-    expect(row("strings.ini").locator(".f-open")).to_be_focused()
-    print("PASS one tap opens only the matching document, single draft, changed text invalidates approval, verified CRLF write")
+    target=dict(scope="app",path="Example/game.cfg",policyRevision=0)
+    def write(text):
+        current=post("agent/read",target)
+        post("agent/write",dict(target,approved=True,revision=current["revision"],text=text))
+    write("language=zh")
+    write("language=fr")
+    post("agent/write",dict(target,approved=True,revision="stale",text="language=it"),409)
+    post("agent/read",dict(scope="workspace",path="secrets.ini",policyRevision=0),403)
+    post("read",dict(scope="workspace",path="secrets.ini"))
+    assert not (data/"console-files.txt").exists()
+    assert all(e["scope"]!="app" for e in post("audit")["entries"])
+    result=post("agent/audit",dict(policyRevision=0))["entries"]
+    assert result[0]["result"]==409 and all("secrets.ini" not in e["path"] for e in result)
+    assert all(set(e)=={"timestamp","scope","path","result","operation"} for e in result)
+    el("chatMessage").fill("draft")
+    el("chatHistory").click()
+    expect(row("game.cfg")).to_contain_text("Example")
+    el("chatActivity").click()
+    expect(el("chatLog")).to_contain_text("Failed 409")
+    expect(el("chatLog")).not_to_contain_text("language=")
+    el("chatFailures").click()
+    expect(el("chatLog").locator("li")).to_have_count(1)
+    el("chatFailures").click()
+    expect(el("chatLog").locator("li")).to_have_count(len(result))
+    print("PASS ask mode app activity is visible without a manual grant, filtered by permission, failures and metadata only")
 
-    el("fSearch").fill("")
-    row("labels.txt").locator(".f-open").click()
-    el("proposal").fill("draft")
-    el("review").click()
-    second.write_text("external change")
-    el("allow").click()
-    expect(el("notice")).to_contain_text("Reopen")
-    assert second.read_text() == "external change"
-    expect(el("proposal")).to_have_value("draft")
-    expect(el("review")).to_be_hidden()
-    el("checkLatest").click()
-    expect(el("before")).to_have_text("external change")
-    expect(el("after")).to_have_text("draft")
-    assert len(writes) == 2
-    el("allow").click()
-    expect(el("notice")).to_contain_text("verified")
-    assert second.read_text() == "draft" and writes[1]["revision"] != writes[2]["revision"]
-    el("backToFiles").click()
-    row("strings.ini").locator(".f-open").click()
-    el("proposal").fill("reviewed")
-    el("review").click()
-    el("allow").click()
-    expect(el("notice")).to_contain_text("verified")
-    assert first.read_text() == "reviewed" and len(writes) == 4
-    assert len(native.calls) == 2
-    el("backToFiles").click()
-    print("PASS concurrent edits rejected by the server, independent manual editing needs no model")
-    a = card("strings.ini")
-    row("strings.ini").locator(".f-versions").click()
-    expect(el("fVersion").locator("option")).to_have_count(2)
-    el("fVersion").select_option(index=1)
-    page.locator(".f-version-preview").click()
-    expect(a.locator(".f-diff")).to_contain_text("title=Start")
-    assert first.read_text() == "reviewed"
-    el("fVersion").select_option(index=0)
-    expect(a.locator(".f-approve")).to_have_count(0)
-    el("fVersion").select_option(index=1)
-    page.locator(".f-version-preview").click()
-    a.locator(".f-approve").click()
-    expect(a.locator(".f-state")).to_contain_text("Restored and verified")
-    assert first.read_bytes() == original
-    assert len(writes) == 5 and writes[-1]["approved"] and writes[-1]["backupRevision"] and "text" not in writes[-1]
-    el("fClose").click()
-    el("fAudit").click()
-    expect(el("fLog")).to_contain_text("workspace/sub/strings.ini")
-    expect(el("fLog")).to_contain_text("HTTP 200")
-    assert "title=Start" not in el("fLog").inner_text() and native.KEY not in el("fLog").inner_text()
-    print("PASS older version restore, changing version cancels approval, activity without document contents")
+    el("chatActivityBack").click()
+    row("game.cfg").click()
+    versions=page.locator(".chat-file-version")
+    expect(versions).to_have_count(2)
+    versions.last.click()
+    expect(page.locator(".f-minus")).to_contain_text("language=fr")
+    expect(page.locator(".f-plus")).to_contain_text("language=en")
+    page.locator("#chatFileList summary").click()
+    expect(page.locator("#chatFileList details pre")).to_have_count(2)
+    el("chatFileCancel").click()
+    versions.first.click()
+    expect(page.locator(".f-plus")).to_contain_text("language=zh")
+    el("chatFileRestore").click()
+    expect(el("chatDecline")).to_be_focused()
+    expect(el("memoryToggle")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(el("chatApproval")).to_be_hidden()
+    expect(el("chatMessage")).to_have_value("draft")
+    assert app.read_text()=="language=fr"
+    print("PASS switching backup previews, full comparison, Escape preserves the draft and the current file")
 
-    row("Example/game.cfg").locator(".f-open").click()
-    el("proposal").fill("language=zh")
-    el("review").click()
-    page.get_by_role("button", name="Settings", exact=True).click()
+    expect(el("memoryToggle")).to_be_enabled()
+    rev=permission("write")["revision"]
+    start()
+    page.locator('[data-page=settings]').click()
     el("lang").select_option("zh")
-    files.click()
-    expect(el("allow")).to_contain_text("允许一次")
-    expect(el("proposal")).to_have_value("language=zh")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    el("deny").click()
-    assert app.read_text() == "language=en" and len(writes) == 5 and not errors, errors
-    print("PASS granted app file, Chinese labels, preserved preview during language change, mobile layout")
-    el("backToFiles").click()
-    el("discardDraft").click()
-    for i in range(7):
-        (data / f"workspace/folder-{i}").mkdir()
-        (data / f"workspace/folder-{i}/same.ini").write_text(str(i))
-    el("fRefresh").click()
-    el("fSearch").fill("same.ini")
-    expect(page.locator(".f-row")).to_have_count(7)
-    row("folder-5/").locator(".f-open").click()
-    expect(el("proposal")).to_have_value("5")
-    el("backToFiles").click()
-    expect(row("folder-5/").locator(".f-open")).to_be_focused()
-    el("fMulti").click()
-    for i in range(6):
-        choose(f"folder-{i}/")
-    expect(row("folder-6/").locator("input")).to_be_disabled()
-    row("folder-4/").locator("input").uncheck()
-    expect(row("folder-6/").locator("input")).to_be_enabled()
-    el("fMulti").click()
-    expect(page.locator("#fList input")).to_have_count(0)
-    assert not errors and len(writes) == 5 and len(native.calls) == 2
-    print("PASS seven identical basenames in separate folders, focus restored and six-file read-only limit")
+    page.locator('[data-page=memory]').click()
+    el("chatHistory").click()
+    row("game.cfg").click()
+    versions.last.click()
+    with page.expect_response("**/agent/restore") as restored:
+        el("chatFileRestore").click()
+    assert restored.value.ok and app.read_text()=="language=en"
+    expect(el("chatApproval")).to_be_hidden()
+    expect(el("chatTranscript")).to_contain_text("已恢复并回读")
+    el("chatMessage").fill("查看操作记录")
+    el("chatSend").click()
+    expect(el("chatLog")).to_contain_text("恢复 · 成功")
+    for width in [320,390,768,1920]:
+        page.set_viewport_size(dict(width=width,height=800))
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth && $('chatFileList').clientHeight>0")
+    assert len(outbound)==1
+    print("PASS Chinese direct restore of an older backup and natural-language activity lookup, 320 to 1920px")
+
+    el("fileTrayClose").click()
+    audit=data/"history/audit.json"
+    raw=audit.read_bytes()
+    audit.write_bytes(b"invalid")
+    try:
+        el("chatMessage").fill("修改历史")
+        el("chatSend").click()
+        el("chatActivity").click()
+        expect(el("fileTrayNote")).to_contain_text("操作记录不可用")
+        el("chatActivityBack").click()
+        row("game.cfg").click()
+        versions.first.click()
+        el("chatFileRestore").click()
+        expect(el("chatTranscript")).to_contain_text("操作记录未保存")
+        assert app.read_text()=="language=fr" and len(outbound)==1
+        print("PASS unavailable activity does not prevent verified recovery and the user sees a separate warning")
+    finally:
+        audit.write_bytes(raw)
+    current=permission("read",scope="workspace")["revision"]
+    post("agent/audit",dict(policyRevision=rev),409)
+    assert all(e["scope"]=="workspace" for e in post("agent/audit",dict(policyRevision=current))["entries"])
+    start()
+    el("chatHistory").click()
+    el("chatActivity").click()
+    expect(el("chatLog")).to_contain_text("strings.ini")
+    expect(el("chatLog")).not_to_contain_text("game.cfg")
+    rev=permission("off")["revision"]
+    post("agent/audit",dict(policyRevision=rev),403)
+    start()
+    expect(el("chatHistory")).to_be_disabled()
+    expect(el("chatFiles")).to_be_disabled()
+    assert not errors, errors
+    print("PASS revoked scope hides previous app activity, stale policies rejected and disabled actions block file entry")
 
 
 if __name__ == "__main__":
@@ -203,7 +195,6 @@ if __name__ == "__main__":
         app = tmp / "mounts/data/homebrew/Example/game.cfg"
         app.parent.mkdir(parents=True)
         app.write_text("language=en")
-        (data / "console-files.txt").write_text("Example/game.cfg\n")
         cert, key = tmp / "fixture.pem", tmp / "fixture.key"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                         "-subj", "/CN=fixture", "-addext", "subjectAltName=DNS:api.anthropic.com",

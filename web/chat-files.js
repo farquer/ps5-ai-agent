@@ -3,11 +3,14 @@
 // Search only local metadata. No query text is ever used as a filesystem path.
 window.ChatFiles = (() => {
   const name = f => f.path.split('/').pop();
+  const displayName = f => f.path.split('/').filter(Boolean).join(' › ');
   const same = (a,b) => a.scope===b.scope && a.path===b.path;
   const target = f => ({scope:f.scope,path:f.path});
   function search(text) {
     const q = text.trim().replace(/[?？。！!]+$/,'');
+    if (/^(?:请)?(?:帮我)?(?:查看|显示|打开)?(?:文件)?操作记录$|^(?:(?:show|open) )?(?:file )?activity$/i.test(q)) return '操作记录';
     if (!q || window.ChatAgent.intent(q)) return null;
+    if (/^(?:文件)?(?:修改历史|修改记录|历史版本)$|^history$/i.test(q)) return '最近修改';
     if (/^(?:请)?(?:帮我)?(?:(?:查看|打开|显示)(?:一下)?(?:文件)?(?:修改历史|修改记录|历史版本)|(?:我|你|AI)?(?:最近)?(?:修改|改)(?:过|了)哪些文件|(?:show |open )?(?:file history|recent changes))$/i.test(q)) return '最近修改';
     if (/^(?:请)?(?:帮我)?(?:查看|查找|找|列出|显示|有哪些)?(?:我)?最近修改(?:过)?的?文件(?:有哪些)?$|^(?:(?:list|show)(?: me)? )?recent(?:ly (?:changed|modified))? files$/i.test(q)) return '最近修改';
     if (/(?:修改|更改|改成|改为|替换|删除|写入|恢复|回滚|分析|解释|内容|参数|当前值|错误|原因|问题|\b(?:edit|update|change|delete|replace|restore|explain|analy[sz]e)\b)/i.test(q)) return null;
@@ -33,7 +36,7 @@ window.ChatFiles = (() => {
       .replace(/["'“”‘’《》]/g,' ').trim();
     return !terms || terms.split(/\s+/).every(word=>path.includes(word));
   }
-  function install({chat,composer,actions,message,tr,ready,policy,writable,refresh,restore}) {
+  function install({chat,bar,composer,actions,message,tr,ready,policy,writable,refresh,restore}) {
     let epoch=0, selected=[], inventory=[], recent=false, partial=false;
     const node = (parent,tag,id,text) => {
       const n=document.createElement(tag);
@@ -49,8 +52,38 @@ window.ChatFiles = (() => {
     };
     const open=button(actions,'chatFiles','',()=>browse());
     open.setAttribute('aria-controls','fileTray');
+    const shortcut=button(bar,'chatHistory','',()=>browse('最近修改'));
+    bar.insertBefore(shortcut,bar.querySelector('button'));
+    shortcut.setAttribute('aria-controls','fileTray');
     const chips=node(composer,'div','chatAttachments');
     composer.insertBefore(chips,message);
+    const skill=node(composer,'select','chatFileSkill');
+    composer.insertBefore(skill,message);
+    skill.hidden=true;
+    let skillLanguage, renderedChips;
+    function skillOptions() {
+      skillLanguage=language();
+      const id=skill.value;
+      skill.textContent='';
+      skill.add(new Option(tr('自动识别操作','Automatic action'),''));
+      const center=window.AgentSkills;
+      for (const op of $('skill').options) {
+        if (op.value && op.id!=='reportOption' && center && center.active(op.value))
+          skill.add(new Option(tr('只读 · ','Read only · ')+op.textContent,op.value));
+      }
+      if (id) {
+        // A removed skill must never silently switch a request to edit mode.
+        if (!Array.from(skill.options).some(op=>op.value===id)) {
+          const unavailable=new Option(t('disabledSkill'),id);
+          unavailable.disabled=true;
+          skill.add(unavailable);
+        }
+        skill.value=id;
+      }
+      skill.setAttribute('aria-label',tr('附件处理方式','Attachment action'));
+    }
+    document.addEventListener('agent-skills',skillOptions);
+    skill.onchange=refresh;
     const tray=node(chat,'section','fileTray');
     tray.hidden=true;
     const top=node(tray,'div','fileTrayHead');
@@ -60,9 +93,11 @@ window.ChatFiles = (() => {
     const input=node(filters,'input','chatFileSearch');
     input.type='search';
     const history=button(filters,'chatChanges','',()=>load(!recent));
+    const activity=button(filters,'chatActivity','',showActivity);
     const note=node(tray,'div','fileTrayNote');
     note.setAttribute('role','status');
     const list=node(tray,'div','chatFileList');
+    list.tabIndex=0;
     const stamp=seconds=>new Date(seconds*1000).toLocaleString(language()==='zh'?'zh-CN':'en');
     function label(f) {
       const base=f.scope==='app'?tr('应用','App'):f.scope==='fan'?tr('风扇','Fan'):tr('工作区','Workspace');
@@ -71,22 +106,39 @@ window.ChatFiles = (() => {
     function hide(focus=false) {
       epoch++;
       tray.hidden=true;
+      shortcut.setAttribute('aria-expanded','false');
       open.setAttribute('aria-expanded','false');
       chat.classList.remove('picking');
       input.value=list.textContent=note.textContent='';
       inventory=[];
       if (focus) message.focus();
     }
-    function reset() { hide(); selected=[]; chips.textContent=''; chips.hidden=true; }
+    function reset() {
+      hide();
+      selected=[];
+      renderedChips=null;
+      skill.value=chips.textContent='';
+      skill.hidden=chips.hidden=true;
+    }
     function render(disabled) {
       open.textContent=tr('文件','Files');
       open.title=tr('选择 PS5 文件','Choose PS5 files');
-      open.disabled=disabled;
+      shortcut.textContent=tr('修改历史','History');
+      shortcut.disabled=open.disabled=disabled;
+      shortcut.setAttribute('aria-expanded',String(!tray.hidden));
       open.setAttribute('aria-expanded',String(!tray.hidden));
+      skill.hidden=selected.length!==1;
+      if (skill.hidden) skill.value='';
+      else if (skillLanguage!==language()) skillOptions();
+      skill.disabled=disabled;
+      // A background status refresh must not replace the focused controller target.
+      const key=JSON.stringify([language(),disabled,!!writable(),skill.value,selected]);
+      if (key===renderedChips) return;
+      renderedChips=key;
       chips.textContent='';
       chips.hidden=!selected.length;
       for (const f of selected) {
-        const remove=button(chips,'',(f.scope==='app'?f.path.split('/')[0]+' · ':'')+name(f)+' ×',()=>{
+        const remove=button(chips,'',displayName(f)+' ×',()=>{
           selected=selected.filter(x=>x!==f);
           refresh();
           message.focus();
@@ -95,13 +147,14 @@ window.ChatFiles = (() => {
         remove.setAttribute('aria-label',tr('移除 ','Remove ')+label(f)+' › '+name(f));
         remove.disabled=disabled;
       }
-      if (selected.length) node(chips,'small','',selected.length>1 || selected[0].readOnly || selected[0].bytes>65536 || !writable()
+      if (selected.length) node(chips,'small','',skill.value || selected.length>1 || selected[0].readOnly || selected[0].bytes>65536 || !writable()
         ?tr('发送原文给模型 · 仅分析','Sends contents · Read only')
         :tr('发送原文给模型 · 可要求修改','Sends contents · Can request edits'));
     }
     function panel(heading) {
       chat.classList.add('picking');
       tray.hidden=false;
+      shortcut.setAttribute('aria-expanded','true');
       open.setAttribute('aria-expanded','true');
       title.textContent=heading;
       close.textContent=tr('返回对话','Back to chat');
@@ -145,7 +198,9 @@ window.ChatFiles = (() => {
     }
     async function load(changes) {
       recent=changes;
-      const id=panel(tr('PS5 文件','PS5 files'));
+      const id=panel(recent ? tr('修改历史','File history') : tr('PS5 文件','PS5 files'));
+      activity.hidden=!recent;
+      activity.textContent=tr('操作记录','Activity');
       inventory=[];
       filters.hidden=false;
       history.textContent=recent?tr('全部文件','All files'):tr('最近修改','Changes');
@@ -161,14 +216,52 @@ window.ChatFiles = (() => {
         inventory.sort((a,b)=>(recent && (b.backedUpAt||0)-(a.backedUpAt||0)) || name(a).localeCompare(name(b)));
         input.disabled=false;
         rows();
-        (list.querySelector('button:enabled')||input).focus();
+        if (document.activeElement===close) (list.querySelector('button:enabled')||input).focus();
       } catch(e) { error(id,e); }
     }
     function browse(query='') {
       if (!ready()) return;
+      if (query==='操作记录') return showActivity();
       const changes=/最近修改|备份|\bbackups?\b/i.test(query);
       input.value=changes?'':query;
       return load(changes);
+    }
+    async function showActivity() {
+      if (!ready()) return;
+      const id=panel(tr('操作记录','File activity'));
+      filters.hidden=true;
+      const back=button(list,'chatActivityBack',tr('‹ 修改历史','‹ History'),()=>browse('最近修改'));
+      back.focus();
+      const ops={
+        read:tr('读取','Read'), write:tr('写入','Write'), restore:tr('恢复','Restore'),
+        versions:tr('列出版本','List versions'), version:tr('查看版本','View backup')
+      };
+      try {
+        const {entries}=await consoleRequest('agent/audit',{policyRevision:policy().revision});
+        if (epoch!==id) return;
+        const toggle=button(list,'chatFailures',tr('仅失败','Failures only'),()=>draw(!failed));
+        const log=node(list,'ol','chatLog');
+        let failed=false;
+        function draw(only) {
+          failed=only;
+          toggle.setAttribute('aria-pressed',String(only));
+          log.textContent='';
+          const rows=entries.filter(e=>!only || e.result!==200);
+          note.textContent=rows.length ? tr('最近的文件操作 · ','Recent operations · ')+rows.length :
+            only?tr('没有失败记录','No failures'):tr('暂无操作记录','No activity yet');
+          for (const e of rows) {
+            const row=node(log,'li');
+            const outcome=e.result===200?tr('成功','OK'):tr('失败','Failed')+' '+e.result;
+            node(row,'span','',ops[e.operation]+' · '+outcome).className=e.result===200?'':'failed';
+            node(row,'strong','',name(e)).dir='ltr';
+            node(row,'small','',label(e)+' · '+stamp(e.timestamp)).dir='ltr';
+          }
+        }
+        draw(false);
+      } catch(e) {
+        if (epoch===id) note.textContent=e.status===503?tr('操作记录不可用','Activity unavailable'):
+          tr('无法读取，请返回并检查权限。','Cannot load activity. Check permissions and retry.');
+      }
     }
     async function versions(f) {
       if (!ready()) return;
@@ -198,7 +291,7 @@ window.ChatFiles = (() => {
               cancel.focus();
               node(list,'p','',tr('当前版本 → 备份版本','Current → backup')+' · '+stamp(v.timestamp));
               if (current.text===backup.text) { node(list,'p','',tr('内容相同','No differences')); return; }
-              window.renderFileDiff(list,current.text,backup.text);
+              compare(list,current.text,backup.text);
               if (!writable()) { node(list,'p','',tr('当前只读','Read only')); return; }
               button(list,'chatFileRestore',tr('恢复此版本','Restore this version'),()=>{
                 if (view!==epoch || !ready() || !writable()) return;
@@ -211,17 +304,58 @@ window.ChatFiles = (() => {
         }
       } catch(e) { error(id,e); }
     }
+    // Show one bounded replacement range. Avoid quadratic line matching on
+    // large logs, and preserve the exact old and new text for full review.
+    function compare(parent, before, after) {
+      function add(parent,tag,cls='',text='') {
+        const n=node(parent,tag,'',text);
+        n.className=cls;
+        return n;
+      }
+      const old = before.split('\n'), next = after.split('\n');
+      let start = 0, end = 0;
+      while (start < old.length && old[start] === next[start]) start++;
+      while (end < Math.min(old.length,next.length) - start &&
+             old[old.length-1-end] === next[next.length-1-end]) end++;
+      const removed = old.length-start-end, added = next.length-start-end;
+      const header = add(parent,'h4');
+      add(header,'span','',tr('差异','Changes'));
+      add(header,'code','', '  L' + (start+1) + '  −' + removed + '  +' + added);
+      const diff = add(parent,'pre','f-diff');
+      function range(lines, count, sign, cls) {
+        if (!count) return false;
+        const text = lines.slice(start,start + Math.min(count,60)).map(line => sign + ' ' + line).join('\n');
+        add(diff,'span',cls,text.slice(0,4096));
+        return count > 60 || text.length > 4096;
+      }
+      const croppedOld = range(old,removed,'−','f-minus'), croppedNew = range(next,added,'+','f-plus');
+      if (croppedOld || croppedNew) add(parent,'p','',tr('差异已截断，可展开查看全文。','Diff truncated. Expand for full text.'));
+      const details = add(parent,'details');
+      add(details,'summary','',tr('查看全文','Full text'));
+      const full = add(details,'div','compare');
+      for (const [key,text] of [['original',before],['modified',after]]) {
+        const side = add(full,'div');
+        add(side,'h4','',key==='original'?tr('当前版本','Current'):tr('备份版本','Backup'));
+        add(side,'pre','',text);
+      }
+    }
     input.oninput=rows;
     tray.onkeydown=e=>{
-      if (playStationBrowser && !e.defaultPrevented && e.target.tagName==='BUTTON' &&
+      if (playStationBrowser && !e.defaultPrevented && !e.isComposing &&
           (e.key==='ArrowUp' || e.key==='ArrowDown')) {
-        const buttons=Array.from(tray.querySelectorAll('button:enabled')).filter(b=>b.getClientRects().length);
-        const next=buttons[buttons.indexOf(e.target)+(e.key==='ArrowUp'?-1:1)];
+        const controls=Array.from(tray.querySelectorAll('button:enabled,input:enabled,summary'))
+          .filter(b=>b.getClientRects().length);
+        const up=e.key==='ArrowUp';
+        if (e.target===list && (!up || list.scrollTop>0)) return;
+        const index=e.target===list ? controls.length : controls.indexOf(e.target);
+        if (index<0) return;
+        const next=controls[index+(up?-1:1)];
         if (next) { e.preventDefault(); next.focus(); }
+        else if (!up && list.scrollHeight>list.clientHeight) { e.preventDefault(); list.focus(); }
       }
       if (e.key==='Escape' && !e.isComposing) { e.preventDefault(); hide(true); }
     };
-    return {render,browse,versions,reset,hide,selected:()=>selected.slice(),active:()=>!tray.hidden};
+    return {render,browse,versions,reset,hide,skill:()=>skill.value,selected:()=>selected.slice(),active:()=>!tray.hidden};
   }
-  return Object.freeze({install,search,matches,name});
+  return Object.freeze({install,search,matches,name,displayName});
 })();

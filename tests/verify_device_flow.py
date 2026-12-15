@@ -19,9 +19,9 @@ RELAY = "https://api.workbuddy.cn/v2/as/genie-baas/oauth"
 IDENTITY = {"sub":"fixture", "name":"Synthetic user"}
 
 
-def sse(final):
+def sse(final,text='{"ps5Tool":"edit"}'):
     raw = ""
-    for value, reason in [("title=", None), ("开始", final)]:
+    for value, reason in [(text[:3], None), (text[3:], final)]:
         choice = dict(index=0, finish_reason=reason, delta=dict(content=value))
         raw += "data: " + json.dumps(dict(id="one", object="chat.completion.chunk", created=123,
                                         model="demo", choices=[choice])) + "\n\n"
@@ -99,31 +99,45 @@ def check(browser, data, origin):
         print("PASS native private configuration to paired mobile UI, official SDK S256, simulated portal callback and session")
         el("model").select_option("demo")
         expect(el("model")).to_have_value("demo")
-        nav("Assistant")
-        el("refreshTools").click()
-        el("browseFiles").click()
-        page.locator(".f-open").filter(has_text="workspace/ui.ini").click()
-        page.locator("#aiOptions summary").click()
+        nav("Chat & memory")
         file=data/"workspace/ui.ini"
-        el("instruction").fill("Translate the title")
+        el("chatFiles").click()
+        page.locator(".chat-file-row").filter(has_text="ui.ini").click()
+        el("chatMessage").fill("Translate the title")
         queue.extend([IDENTITY,sse(None)])
-        el("generate").click()
-        expect(el("notice")).to_contain_text("Incomplete")
-        expect(el("approval")).to_be_hidden()
+        el("chatSend").click()
+        expect(el("chatStatus")).to_contain_text("incomplete")
+        expect(el("chatApproval")).to_be_hidden()
         assert file.read_bytes()==b"title=Start"
-        queue.extend([IDENTITY,sse("stop")])
-        el("generate").click()
-        expect(el("after")).to_have_text("title=开始")
-        assert "title=Start" in external[-1][1] and file.read_bytes()==b"title=Start"
-        el("allow").click()
-        expect(el("notice")).to_contain_text("verified")
-        assert file.read_text()=="title=开始"
-        el("restore").click()
-        el("allow").click()
-        expect(el("notice")).to_contain_text("Restored")
+        def patch(before,after):
+            proposal=json.dumps(dict(action="patch",edits=[dict(before=before,after=after)]))
+            queue.extend([IDENTITY,sse("stop"),IDENTITY,sse("stop",proposal)])
+            el("chatSend").click()
+            expect(el("approvalDescription")).to_contain_text(after)
+            assert before in external[-1][1]
+        def commit_and_restore(target,expected):
+            original=target.read_bytes()
+            with page.expect_response("**/agent/write") as change:
+                el("chatApprove").click()
+            assert change.value.ok and target.read_bytes()==expected
+            el("chatUndo").click()
+            with page.expect_response("**/agent/restore") as restored:
+                el("chatApprove").click()
+            assert restored.value.ok and target.read_bytes()==original
+        patch("title=Start","title=开始")
         assert file.read_bytes()==b"title=Start"
+        commit_and_restore(file,"title=开始".encode())
         assert not queue
-        print("PASS paired mobile model list, truncated stream dropped, complete draft approved, disk readback and original restored")
+        print("PASS paired mobile model list, truncated stream dropped, complete patch approved and restored")
+        fan=data.parent/"mounts/data/fan_control.ini"
+        el("chatFiles").click()
+        page.locator(".chat-file-row").filter(has_text="fan_control.ini").click()
+        el("chatMessage").fill("Enable fan status")
+        patch("show_status=0","show_status=1")
+        assert fan.read_bytes()==b"show_status=0\r\ninterval=9\r\n"
+        commit_and_restore(fan,b"show_status=1\r\ninterval=9\r\n")
+        assert not queue
+        print("PASS chat fan config preview, approval and recovery preserve other settings and CRLF")
         nav("Models")
         queue.append({})
         el("removeProfile").click()
@@ -138,22 +152,6 @@ def check(browser, data, origin):
             expect(el("provider").locator(f'option[value="{vendor}"]')).to_have_count(0)
         assert len(external)==before and not errors,errors
         print("PASS only callable integrations appear in the provider list")
-        nav("Files")
-        el("backToFiles").click()
-        page.locator(".f-open").filter(has_text="/data/fan_control.ini").click()
-        el("fanDisplay").click()
-        fan=data.parent/"mounts/data/fan_control.ini"
-        expect(el("after")).to_have_text("show_status=1\ninterval=9")
-        assert fan.read_bytes()==b"show_status=0\r\ninterval=9\r\n"
-        el("allow").click()
-        expect(el("notice")).to_contain_text("verified")
-        assert fan.read_bytes()==b"show_status=1\r\ninterval=9\r\n"
-        el("restore").click()
-        el("allow").click()
-        expect(el("notice")).to_contain_text("Restored")
-        assert fan.read_bytes()==b"show_status=0\r\ninterval=9\r\n"
-        assert not errors
-        print("PASS fan display preview, approval and recovery preserve other settings and Windows line endings")
     finally:
         context.close()
 

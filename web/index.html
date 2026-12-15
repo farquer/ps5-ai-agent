@@ -1,6 +1,5 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PS5 AI Agent</title><link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="files.css">
 <link rel="stylesheet" href="diagnostics.css">
 <link rel="stylesheet" href="skill-center.css">
 <link rel="stylesheet" href="agent-tools.css"></head>
@@ -12,33 +11,20 @@
 <article id="consoleTools" hidden><h2 data-t="consoleTitle"></h2>
 
 <div id="snapshot" hidden><p id="volumeInfo"></p><meter id="volumeUsage" min="0" max="1" hidden></meter><dl id="readings"></dl>
-<p id="scanInfo" role="status"></p>
-<button id="browseFiles" data-t="browseFiles"></button>
 <button id="useReport" data-t="useReport"></button>
 </div>
 <p id="toolMessage" role="status"></p><button id="refreshTools" data-t="refreshTools"></button></article>
 <div id="assistantDocument"></div>
 <div id="documentView">
 <article id="editor" hidden>
-<button id="backToFiles" data-t="backToFiles" hidden></button>
-<div id="leaveDraft" hidden role="group" aria-labelledby="draftWarning">
-  <p id="draftWarning" data-t="discard"></p>
-  <button id="keepDraft" data-t="keepDraft"></button>
-  <button id="discardDraft" data-t="discardDraft"></button>
-</div>
+<button id="closeReport" data-t="closeReport" hidden></button>
 <p id="filename" role="status" dir="ltr" tabindex="-1"></p>
-<p id="backupState" role="status" hidden></p>
-<button id="restore" hidden data-t="restore"></button>
-<div id="fanPanel" hidden><button id="fanDisplay"></button></div>
 <label for="proposal" data-t="proposal"></label>
-<textarea id="proposal" rows="10" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
-<button id="checkLatest" class="primary" data-t="checkLatest" hidden></button>
-<button id="review" class="primary" data-t="review"></button>
+<textarea id="proposal" readonly rows="10" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
 <details id="aiOptions"><summary data-t="aiOptions"></summary>
 <label for="skill" data-t="skill"></label><select id="skill"><option value="" data-t="custom"></option><option value="ps5-app-localization" data-t="translate"></option><option value="ps5-file-review" data-t="fileReview"></option><option id="reportOption" hidden disabled value="ps5-console-report" data-t="reportSkill"></option><option value="ps5-storage-inventory" data-t="inventory"></option></select><label for="instruction" data-t="instruction"></label><textarea rows="2" id="instruction"></textarea><p id="recipient"></p><button id="generate" data-t="generate"></button></details></article>
 <article id="snapshotAnswer" hidden><h2 data-t="answer"></h2><pre id="answerText"></pre></article>
-<article id="approval" hidden><h2 data-t="approveWrite"></h2><p id="approvalTarget" dir="ltr"></p><p id="approvalPlan"></p><div id="fileDiff"></div><div class="compare"><div><h3 data-t="before"></h3><pre id="before"></pre></div><div><h3 data-t="after"></h3><pre id="after"></pre></div></div><button id="deny" data-t="deny"></button> <button id="allow" class="primary" data-t="writeOnce"></button></article></div></section>
-<section id="files" hidden></section>
+</div></section>
 <section id="memory" hidden></section>
 <section id="skills" hidden></section>
 <section id="diagnostics" hidden></section>
@@ -70,7 +56,7 @@
 <p id="lanHelp"></p>
 <a href="/api/status" data-t="serviceJson"></a>
 </article>
-<article><label for="theme" data-t="theme"></label><select id="theme"></select><label for="lang" data-t="language"></label><select id="lang"></select></article><article><h2 data-t="permissions"></h2><p data-t="permInfo"></p><button id="revoke" data-t="revoke"></button></article></section>
+<article><label for="theme" data-t="theme"></label><select id="theme"></select><label for="lang" data-t="language"></label><select id="lang"></select></article></section>
 <p id="notice" role="status"></p></main></div><div id="bootFailure" role="alert" hidden>
 <p>界面加载失败 / Interface failed to load · <span id="failedScript"></span></p>
 <button type="button" id="retryBoot">重新加载 / Retry</button>
@@ -82,7 +68,7 @@
   // Keep recovery independent of the app. Only retry a failed download,
   // never re-execute a script which already ran or repeat a user action.
   var files=['workbuddy-sdk.js','workbuddy.js','app.js','chat-agent.js','chat-files.js','quick-chat.js',
-             'agent-tools.js','skill-center.js','diagnostics.js','files.js','update-manager.js'];
+             'agent-tools.js','skill-center.js','diagnostics.js','update-manager.js'];
   var error=document.getElementById('bootFailure'), timer, index=0;
   document.getElementById('retryBoot').onclick=function () { location.reload(); };
   function failed(name) {

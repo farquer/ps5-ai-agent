@@ -143,3 +143,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 @media(max-width:375px){#memory #chatActions #chatFiles,#memory #chatActions #chatScreen{padding:.42rem .28rem}}
 #chatFileList .compare{display:block}
 #chatFileList pre{overflow-wrap:anywhere;white-space:pre-wrap}
+#chatBar{flex-wrap:wrap}
+#chatWindow.picking #chatHistory,#chatWindow.show-notes #chatHistory{display:none}
+#fileTrayFilters{flex-wrap:wrap}
+#fileTrayFilters #chatFileSearch{flex:1 1 10rem}
+#chatLog{padding:0;list-style:none}
+#chatLog li{padding:.65rem .25rem;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#chatLog span{float:right;margin-left:.6rem;color:var(--accent)}
+#chatLog small{display:block;clear:both;color:var(--soft)}
+#chatFailures[aria-pressed=true]{background:#1669d6;color:white}
+.f-diff span{display:block}
+.f-diff .f-minus,#chatLog .failed{color:#ffa7a7}
+.f-diff .f-plus{color:#8ce8c0}
+html[data-mode=light] .f-diff .f-minus,html[data-mode=light] #chatLog .failed{color:#a72d30}
+html[data-mode=light] .f-diff .f-plus{color:#096240}
+#chatFileSkill{width:auto;max-width:100%;padding:.25rem .5rem;font-size:.85rem;margin:.15rem 0}

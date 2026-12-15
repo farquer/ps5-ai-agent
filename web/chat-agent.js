@@ -77,11 +77,11 @@ window.ChatAgent = (() => {
     return shape(result,'ps5Tool') && ['inspect','edit','capture','health'].includes(result.ps5Tool) ? result.ps5Tool : '';
   }
 
-  async function run({user,restore,rev,valid,tr,writable,progress,authorize,tool,selected=[]}) {
+  async function run({user,restore,rev,valid,tr,writable,progress,authorize,tool,selected=[],skill=''}) {
     const check = () => { if (!valid()) fail(tr('操作已取消，请检查模型和权限。','Action canceled. Check model and permissions.')); };
     const invalid = () => fail(tr('模型未给出可验证的唯一修改。未写入，请说清应用、文件或字段和目标值。',
       'No verifiable change. Nothing written. Specify the app, file or setting and desired value.'));
-    const locked = () => fail(tr('当前只读。请在 PS5 本机开启「允许直接修改」。','Read only. Enable direct changes on the PS5.'));
+    const locked = () => fail(tr('当前只读。请在 PS5 本机检查主机操作与文件写入权限。','Read only. Check console actions and file permissions on the PS5.'));
     const request = (action,body) => {
       check();
       return consoleRequest('agent/'+action,Object.assign({policyRevision:rev},body));
@@ -120,9 +120,11 @@ window.ChatAgent = (() => {
         fail(tr('回读结果不一致，请核对文件。','Verification mismatch. Check the file.'));
       return saved;
     };
+    const auditNotice = saved => saved.auditUnavailable ?
+      tr('\n本次操作记录未保存，请检查主机存储。','\nActivity was not saved. Check console storage.') : '';
     if (restore) {
-      await write('restore',restore,tr('恢复备份','Restore backup')+' · '+location(restore));
-      return {changed:true,text:tr('已恢复并回读 · ','Restored and verified · ')+location(restore)};
+      const saved=await write('restore',restore,tr('恢复备份','Restore backup')+' · '+location(restore));
+      return {changed:true,text:tr('已恢复并回读 · ','Restored and verified · ')+location(restore)+auditNotice(saved)};
     }
     // A picker submission is confined to the attachments, even if the
     // question also names another file, a screenshot or a power command.
@@ -139,6 +141,13 @@ window.ChatAgent = (() => {
         documents.push({target,doc});
       }
       const {target,doc} = documents[0];
+      if (skill) {
+        if (documents.length !== 1) invalid();
+        const result = await providerRequest('edit',{instruction:user,content:doc.text,skill},valid);
+        check();
+        if (!result || !clean(result.text) || !result.text.trim()) invalid();
+        return unchanged(result.text);
+      }
       if (documents.length > 1 || doc.readOnly || bytes(doc.text)>limit) {
         const content = documents.length === 1 ? doc.text : JSON.stringify(
           documents.map(({target,doc},i)=>({file:i+1,name:target.path.split('/').pop(),text:doc.text})));
@@ -239,7 +248,7 @@ window.ChatAgent = (() => {
       const saved = await write('write',{...target,revision:file.revision,text},location(target)+'\n'+changes);
       return {changed:true,undo:{...target,revision:saved.revision,backupRevision:file.revision},
         text:tr('已写入并回读 · ','Written and verified · ')+location(target)+'\n'+
-        changes+
+        changes+auditNotice(saved)+
         (target.scope === 'workspace' ? '' : tr('\n应用可能需要重新加载配置。','\nThe app may need to reload its settings.'))};
     }
   }

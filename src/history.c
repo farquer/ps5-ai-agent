@@ -132,9 +132,9 @@ invalid:
 }
 
 void
-audit_record(const char *operation, const char *scope, const char *path, int status, cJSON *out) {
+audit_record(const char *operation, const char *scope, const char *path, int status, cJSON *out, int agent) {
   /* Reject client-supplied junk paths, even on unsuccessful operations. */
-  if(!audit_visible(scope,path)) return;
+  if(!audit_visible(scope,path,agent)) return;
   struct document doc = {0};
   cJSON *log = audit_load(&doc), *row = cJSON_CreateObject();
   char *raw = NULL;
@@ -157,7 +157,7 @@ done:
 }
 
 int
-audit_list(cJSON *out) {
+audit_list(cJSON *out, int agent) {
   struct document doc = {0};
   cJSON *log = audit_load(&doc);
   free(doc.text);
@@ -165,7 +165,7 @@ audit_list(cJSON *out) {
   for(cJSON *row = log->child, *next; row; row = next) {
     next = row->next;
     /* A revoked file grant also hides the old filename from future viewers. */
-    if(!audit_visible(field(row,"scope"),field(row,"path")))
+    if(!audit_visible(field(row,"scope"),field(row,"path"),agent))
       cJSON_Delete(cJSON_DetachItemViaPointer(log,row));
   }
   if(!cJSON_AddItemToObject(out,"entries",log)) { cJSON_Delete(log); return 500; }

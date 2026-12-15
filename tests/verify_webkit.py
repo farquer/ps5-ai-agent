@@ -30,7 +30,7 @@ HOST = Path(os.getenv("PS5_AI_TEST_HOST", ROOT / "dist/ps5-ai-agent-host"))
 PORT = int(os.getenv("PS5_AI_TEST_PORT", "3010"))
 LOCAL = f"http://127.0.0.1:{PORT}"
 FILE = "本地化/简体中文.ini"
-PAGES = ["assistant", "updates", "models", "settings", "files", "memory", "diagnostics", "skills"]
+PAGES = ["assistant", "memory", "models", "skills", "updates", "diagnostics", "settings"]
 
 
 def lan_url(proc):
@@ -166,8 +166,6 @@ class Browser:
             self.until(f"document.querySelector('{selector}').getAttribute('aria-current')==='page'")
             self.until(f"document.getElementById('{page}').getBoundingClientRect().height > 0")
             assert self.js("document.documentElement.scrollWidth <= innerWidth"), page
-            if page == "files":
-                self.until(f"document.getElementById('fList').textContent.includes('{FILE}')")
             assert not self.js("uiErrors"), self.js("uiErrors")
 
     def close(self):
@@ -179,7 +177,7 @@ class Browser:
 def desktop(filename):
     view = Browser(LOCAL, 1920, 1080, "zh-CN", True)
     view.navigate(keyboard=True)
-    print("PASS WebKitGTK 1080p, zh-CN, dark system theme, storage disabled, Tab and Enter across eight pages")
+    print("PASS WebKitGTK 1080p, zh-CN, dark system theme, storage disabled, Tab and Enter across seven pages")
     view.js("document.querySelector('nav button[data-page=settings]').click()")
     view.until("!document.getElementById('quickSave').disabled")
     view.js("document.getElementById('quickTest').focus()")
@@ -202,33 +200,43 @@ def desktop(filename):
     view.js("document.querySelector('nav button[data-page=assistant]').click()")
     # The initial scan disables refresh until both requests have finished.
     view.until("!document.getElementById('snapshot').hidden && !document.getElementById('refreshTools').disabled")
-    view.enter("browseFiles")
-    view.until(f"document.getElementById('fList').textContent.includes('{FILE}')")
-    view.js("document.querySelector('button.f-open').focus()")
-    view.key(Gdk.KEY_Return)
-    view.until("document.getElementById('proposal').value === '语言=简体中文\\n'")
-    view.js("document.getElementById('proposal').value='语言=中文\\n'")
-    view.enter("review")
-    view.until("document.activeElement.id === 'deny'")
-    view.key(Gdk.KEY_Control_L, Gdk.KEY_Shift_L, Gdk.KEY_space)
-    assert view.js("document.getElementById('quickShade').hidden && document.activeElement.id==='deny'")
-    view.key(Gdk.KEY_Return)
-    view.until("document.getElementById('approval').hidden")
-    assert filename.read_bytes() == "语言=简体中文\r\n".encode()
-    view.enter("review")
-    view.until("document.activeElement.id === 'deny'")
-    view.key(Gdk.KEY_Tab)
-    view.until("document.activeElement.id === 'allow'")
-    view.key(Gdk.KEY_Return)
-    view.until("document.getElementById('notice').textContent.includes('已回读')")
-    assert filename.read_bytes() == "语言=中文\r\n".encode()
-    view.enter("restore")
-    view.until("document.activeElement.id === 'deny'")
-    view.key(Gdk.KEY_Tab)
-    view.until("document.activeElement.id === 'allow'")
-    view.key(Gdk.KEY_Return)
-    view.until("document.getElementById('notice').textContent.includes('恢复完成')")
-    assert filename.read_bytes() == "语言=简体中文\r\n".encode()
+    def request(action, **body):
+        conn=http.client.HTTPConnection("127.0.0.1",PORT,timeout=5)
+        try:
+            conn.request("POST","/api/console/agent/"+action,
+                         json.dumps(dict(scope="workspace",path=FILE,policyRevision=0,**body)),
+                         {"Content-Type":"application/json","Origin":LOCAL})
+            response=conn.getresponse()
+            assert response.status==200
+            return json.loads(response.read())
+        finally:
+            conn.close()
+    request("write",revision=request("read")["revision"],text="语言=中文\r\n",approved=True)
+    view.js("document.querySelector('nav button[data-page=memory]').click()")
+    view.until("!$('chatHistory').disabled")
+    for approve in [False,True]:
+        view.enter("chatHistory")
+        view.until("document.activeElement.matches('.chat-file-row')")
+        view.key(Gdk.KEY_Return)
+        view.until("document.querySelector('.chat-file-version')!==null")
+        view.js("document.querySelector('.chat-file-version').click()")
+        view.until("$('chatFileRestore')!==null")
+        view.enter("chatFileRestore")
+        view.until("document.activeElement.id === 'chatDecline'")
+        view.key(Gdk.KEY_Control_L,Gdk.KEY_Shift_L,Gdk.KEY_space)
+        assert view.js("$('quickShade').hidden && document.activeElement.id==='chatDecline'")
+        if approve:
+            view.key(Gdk.KEY_Tab)
+            view.until("document.activeElement.id === 'chatApprove'")
+        view.key(Gdk.KEY_Return)
+        view.until("$('chatApproval').hidden && !$('chatHistory').disabled")
+        assert filename.read_bytes()==("语言=简体中文\r\n" if approve else "语言=中文\r\n").encode()
+    view.enter("chatHistory")
+    view.until("document.activeElement.matches('.chat-file-row')")
+    view.enter("chatActivity")
+    view.until("$('chatLog') && $('chatLog').textContent.includes('恢复')")
+    view.key(Gdk.KEY_Escape)
+    view.until("document.activeElement.id==='chatMessage'")
     view.close()
     print("PASS theme/language switches, Chinese filename, default rejection, verified CRLF update and restore")
 
@@ -239,20 +247,24 @@ def playstation_layout(filename):
     assert view.js("getComputedStyle(document.activeElement).outlineWidth === '3px'")
     view.navigate(keyboard=True, step=Gdk.KEY_Down)
     # Moving the focus alone must never open a page or trigger any action.
-    for symbol, page in [(Gdk.KEY_Up, "diagnostics"), (Gdk.KEY_Left, "memory"), (Gdk.KEY_Right, "diagnostics")]:
+    for symbol, page in [(Gdk.KEY_Up, "diagnostics"), (Gdk.KEY_Left, "updates"), (Gdk.KEY_Right, "diagnostics")]:
         view.key(symbol)
         view.until(f"document.activeElement.matches('nav button[data-page={page}]')")
-        assert view.js("!document.getElementById('skills').hidden")
+        assert view.js("!document.getElementById('settings').hidden")
     view.key(Gdk.KEY_Return)
     view.until("!document.getElementById('diagnostics').hidden && !document.getElementById('diagExport').disabled")
     view.enter("diagExport")
     view.until("document.activeElement.id === 'diagJSON' && document.activeElement.parentNode.open")
-    print("PASS desktop WebKitGTK with synthetic PlayStation UA, X11 arrows and Enter across eight pages, in-page diagnostics")
+    print("PASS desktop WebKitGTK with synthetic PlayStation UA, X11 arrows and Enter across seven pages, in-page diagnostics")
     view.js("document.querySelector('nav button[data-page=memory]').click()")
     view.until("!document.getElementById('chatFiles').disabled")
     view.enter("chatFiles")
     view.until("document.activeElement.matches('.chat-file-row')")
     view.key(Gdk.KEY_Up)
+    view.until("document.activeElement.id==='chatChanges'")
+    view.key(Gdk.KEY_Up)
+    view.until("document.activeElement.id==='chatFileSearch'")
+    view.key(Gdk.KEY_Down)
     view.until("document.activeElement.id==='chatChanges'")
     view.key(Gdk.KEY_Down)
     view.until("document.activeElement.matches('.chat-file-row')")
@@ -265,26 +277,17 @@ def playstation_layout(filename):
     view.js("document.querySelector('nav button[data-page=assistant]').click()")
     # The initial scan disables refresh until both requests have finished.
     view.until("!document.getElementById('snapshot').hidden && !document.getElementById('refreshTools').disabled")
-    view.enter("browseFiles")
-    view.until(f"document.getElementById('fList').textContent.includes('{FILE}')")
-    view.js("document.querySelector('button.f-open').focus()")
-    view.key(Gdk.KEY_Return)
-    view.until("document.getElementById('proposal').value === '语言=简体中文\\n'")
-    view.js("""(() => {
-        const editor = document.getElementById('proposal');
-        editor.value = '语言=中文';
-        editor.focus();
-        editor.setSelectionRange(2, 2);
-    })()""")
+    view.js("document.querySelector('nav button[data-page=memory]').click()")
+    view.enter("chatFiles")
+    view.until("document.activeElement.matches('.chat-file-row')")
+    view.js("(()=>{const el=$('chatFileSearch'); el.value='语言=中文'; el.focus(); el.setSelectionRange(2,2)})()")
     view.key(Gdk.KEY_Left)
-    view.until("document.activeElement.id === 'proposal' && document.activeElement.selectionStart === 1")
-    view.enter("review")
-    view.until("document.activeElement.id === 'deny'")
+    view.until("document.activeElement.id==='chatFileSearch' && document.activeElement.selectionStart===1")
     view.key(Gdk.KEY_Escape)
-    view.until("document.getElementById('approval').hidden && document.activeElement.id === 'review'")
+    view.until("$('fileTray').hidden && document.activeElement.id==='chatMessage'")
     assert filename.read_bytes() == "语言=简体中文\r\n".encode()
     view.close()
-    print("PASS synthetic PlayStation UA with X11 Left in a Chinese text field, Escape rejects a pending edit without changing disk")
+    print("PASS synthetic PlayStation UA with X11 Left in a Chinese text field, Escape closes the picker without changing disk")
 
 
 def phone(origin):
@@ -308,7 +311,7 @@ def phone(origin):
     view.js("document.querySelector('nav button[data-page=settings]').click()")
     view.until(f"document.getElementById('lanState').textContent === '{origin}'")
     view.close()
-    print("PASS WebKitGTK 390x844, direct local RFC1918 HTTP, English and light system defaults, eight pages")
+    print("PASS WebKitGTK 390x844, direct local RFC1918 HTTP, English and light system defaults, seven pages")
 
 
 if __name__ == "__main__":

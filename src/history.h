@@ -31,12 +31,12 @@ struct history {
 int digest_hex(const char *data, size_t len, char out[65]);
 int private_read(const char *name, size_t limit, struct document *doc);
 int private_replace(const char *name, const char *text, const struct document *old);
-int audit_visible(const char *scope, const char *path);
+int audit_visible(const char *scope, const char *path, int agent);
 
 int history_load(const char *name, const struct document *backup, struct history *history);
 int history_push(const char *name, const char *revision, const struct history *history);
 int history_list(const struct history *history, const char *revision, cJSON *out);
-void audit_record(const char *operation, const char *scope, const char *path, int status, cJSON *out);
-int audit_list(cJSON *out);
+void audit_record(const char *operation, const char *scope, const char *path, int status, cJSON *out, int agent);
+int audit_list(cJSON *out, int agent);
 
 #endif

@@ -90,6 +90,12 @@ check("optional TLS relay does not gate startup", b"socketpair" not in imports a
 check("boot marker and entry notice", b"/boot.log" in data and b" START" in data)
 check("PS5 SDK random device fallback", b"/dev/random\0" in data and b"/dev/urandom\0" not in data)
 check("desktop mount simulation disabled", b"PS5_AI_AGENT_TEST_MOUNTS" not in data)
+check("chat includes file selection, activity, diff and recovery",
+      all(marker in data for marker in [b"chatFiles", b"chatHistory", b"agent/audit",
+                                        b"chatActivity", b"chatFileRestore", b"chatFileSkill"]))
+check("standalone file manager and manual controls excluded",
+      not any(marker in data for marker in [b"/files.js", b"/files.css", b"browseFiles",
+                                            b"backToFiles", b"fanDisplay", b'id="files"']))
 for name in ["launcher/param.json","launcher/icon0.png"] + [
         str(path.relative_to(root)) for path in sorted((root / "web").glob("*")) +
         sorted((root / "skills").glob("*/SKILL.md")) if path.is_file()]:

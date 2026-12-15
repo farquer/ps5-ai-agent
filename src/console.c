@@ -348,11 +348,15 @@ file_parent(const char *scope, const char *path, char leaf[256], int agent) {
 }
 
 int
-audit_visible(const char *scope, const char *path) {
+audit_visible(const char *scope, const char *path, int agent) {
   if(!scope || !path || (strcmp(scope,"workspace") && strcmp(scope,"app") && strcmp(scope,"fan")) ||
      !policy_permits(scope,path,0)) return 0;
   char leaf[256];
-  int parent = file_parent(scope,path,leaf,0);
+  /* Apply the same discovery rules to names in chat as to attachments.
+   * In ask mode the request authorizes discovery, never a manual grant. */
+  if(agent && (private_name(path) || (!strcmp(scope,"app") && !app_setting(path)) ||
+               (!strcmp(scope,"workspace") && !text_name(path) && !log_name(path)))) return 0;
+  int parent = file_parent(scope,path,leaf,agent);
   if(parent < 0) return 0;
   struct stat st;
   int ok = !fstatat(parent,leaf,&st,AT_SYMLINK_NOFOLLOW) && eligible(&st);
@@ -773,10 +777,7 @@ console_request(const char *action, const cJSON *in, const char *raw, size_t siz
   if(!(*out = cJSON_CreateObject())) return 500;
   if(!strcmp(action, "health")) { console_telemetry(*out); return 200; }
   int agent = !strncmp(action,"agent/",6);
-  if(agent) {
-    action += 6;
-    if(!strcmp(action,"audit")) return 404;
-  }
+  if(agent) action += 6;
   int scan = !strcmp(action,"inventory");
   int audit = !strcmp(action,"audit");
   if(!scan && !audit && !(agent && !strcmp(action,"attachment")) && strcmp(action,"read") && strcmp(action,"write") &&
@@ -796,12 +797,12 @@ console_request(const char *action, const cJSON *in, const char *raw, size_t siz
     if(status == 200 && picker && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in,"withHistory")))
       status = mark_history(*out);
   }
-  else if(audit) status = audit_list(*out);
+  else if(audit) status = audit_list(*out,agent);
   else {
     status = file_action(in,action,*out,agent);
     const char *scope = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"scope"));
     const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"path"));
-    audit_record(!strcmp(action,"attachment") ? "read" : action,scope,path,status,*out);
+    audit_record(!strcmp(action,"attachment") ? "read" : action,scope,path,status,*out,agent);
   }
   console_unlock();
   return status;

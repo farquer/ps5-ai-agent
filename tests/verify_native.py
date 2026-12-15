@@ -99,6 +99,17 @@ class Provider(Quiet):
         reply = {"data": [{"id": name} for name in self.models] + [{"id": ""}]}
         if self.command == "POST":
             text = "title=开始 {player}"
+            if claude and data.get("messages"):
+                system = data["system"]
+                if "ps5Tool" in system and "Translate the fixture" in str(data["messages"]):
+                    text = '{"ps5Tool":"edit"}'
+                elif "PS5 file assistant" in system:
+                    prompt = json.loads(data["messages"][-1]["content"])
+                    task = json.loads(prompt["instruction"])["task"]
+                    if task == "patch":
+                        text = json.dumps(dict(action="patch", edits=[dict(before=prompt["document"], after=text)]))
+                    elif task == "inspect":
+                        text = json.dumps(dict(action="answer", text=text))
             if self.path == "/v1/responses":
                 reply = codex_response(model)
             elif claude:
