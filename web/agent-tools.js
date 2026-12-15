@@ -129,7 +129,7 @@
       note.textContent = tr('策略已生效。','Policy applied.');
     } catch (e) {
       note.textContent = e.status === 409 ? stale() : e.status === 400 ?
-        tr('请填写有效的相对目录。','Enter a valid relative folder.') : failed();
+        tr('设置无效，请重新读取策略。','Invalid settings. Reload the policy.') : failed();
     } finally { busy = false; showPolicy(); }
   }
   panel.addEventListener('input',() => { dirty = true; showPolicy(); });
@@ -317,7 +317,11 @@
   message.maxLength = 4096;
   const actions = add(composer,'div','chatActions');
   const screenButton = add(actions,'button','chatScreen');
-  screenButton.textContent = '＋';
+  const files = window.ChatFiles.install({
+    chat,composer,actions,message,tr,policy:()=>state,writable:()=>agentWritable(),
+    ready:()=>!!loaded && !working && !ticket && !attachment && agentEnabled(),
+    refresh:showChat,restore:target=>runAction(true,'',target)
+  });
   const recipient = add(actions,'button','chatRecipient');
   recipient.onclick = () => document.querySelector('nav [data-page="models"]').click();
   const send = add(actions,'button','chatSend','发送','Send');
@@ -446,7 +450,16 @@
   }
   setInterval(checkScreen,2000);
   document.addEventListener('visibilitychange',checkScreen);
-  function invalidate() { finishApproval(false); session++; undoTarget = null; discardScreen(); }
+  function invalidate(event) {
+    // A model change should not lose an unsent selection. Only local references
+    // survive. Read the contents and check the live policy on the next Send.
+    if (!event || event.type==='agent-permissions' || working) files.reset();
+    else files.hide();
+    finishApproval(false);
+    session++;
+    undoTarget = null;
+    discardScreen();
+  }
   document.addEventListener('agent-permissions',invalidate);
   for (const id of ['provider','model','key','saveProfile','removeProfile'])
     $(id).addEventListener(id.endsWith('Profile') ? 'click' : id === 'provider' ? 'change' : 'input',invalidate);
@@ -457,7 +470,8 @@
   }
   confirmErase(false);
   function updateSend() {
-    const local = ['version','status','standby'].includes(window.ChatAgent.intent(message.value));
+    const local = (!files.selected().length && ['version','status','standby'].includes(window.ChatAgent.intent(message.value))) ||
+      window.ChatFiles.search(message.value)!==null;
     const noProvider = unavailable() || (isBuddy() && !wbSignedIn);
     send.disabled = working || !loaded || !!ticket || (noProvider && (!local || !!attachment));
   }
@@ -465,12 +479,16 @@
     recipient.textContent = ($('model').value || tr('选择模型','Choose model'))+' ▾';
     recipient.title = destination();
     recipient.disabled = working || !!ticket;
+    screenButton.textContent = tr('截图','Image');
     screenButton.title = tr('附上 PS5 屏幕截图','Attach a PS5 screenshot');
     screenButton.setAttribute('aria-label',screenButton.title);
     preview.alt = tr('新截图预览','New screenshot preview');
-    screenButton.disabled = working || !!ticket || !!attachment;
+    const hasFiles = files.selected().length>0;
+    files.render(working || !loaded || !!ticket || !!attachment || !agentEnabled());
+    screenButton.disabled = working || !!ticket || !!attachment || hasFiles;
     send.textContent = attachment ? tr('发送截图','Send image') : tr('发送','Send');
-    message.placeholder = tr('给 AI 发消息…','Message the assistant…');
+    message.placeholder = hasFiles ? tr('想了解或修改什么？','Ask about these files…') :
+      tr('发消息，或说「帮我找配置文件」','Message or ask “Find config files”');
     message.setAttribute('aria-label',message.placeholder);
     transcript.setAttribute('aria-label',tr('对话记录','Conversation'));
     if (transcript.firstChild && !turns.length && transcript.lang !== language()) draw();
@@ -480,7 +498,7 @@
     reload.disabled = working;
     updateSend();
     dismiss.disabled = working;
-    if (ticket || attachment) include.disabled = true;
+    if (ticket || attachment || hasFiles) { include.disabled = true; include.checked = false; }
     undo.hidden = !undoTarget;
     undo.disabled = working || !agentWritable() || !!ticket || !!attachment;
     badge.textContent = !agentEnabled() ? tr('PS5 操作已关闭','PS5 actions off') :
@@ -498,7 +516,7 @@
       const empty = add(transcript,'div','chatEmpty');
       add(empty,'strong').textContent = tr('今天想做什么？','What would you like to do?');
       for (const text of [tr('检查系统版本','Check system version'),
-                          tr('查看主机状态','Show console status')]) {
+                          tr('查看主机状态','Show console status'),tr('帮我找配置文件','Find config files')]) {
         const suggestion = add(empty,'button');
         suggestion.textContent = text;
         suggestion.onclick = () => { if (!working) { message.value = text; updateSend(); message.focus(); } };
@@ -515,6 +533,12 @@
       row.className = 'chat-reply';
       add(row,'strong').textContent = turn.operation ? tr('PS5 操作','PS5 action') : 'PS5 AI Agent';
       add(row,'pre').textContent = turn.assistant;
+      if (turn.file) {
+        const history=add(row,'button');
+        history.className='chat-history';
+        history.textContent=tr('查看历史与回滚','History and rollback');
+        history.onclick=()=>files.versions(turn.file);
+      }
     }
     if (pendingUser) bubble(pendingUser);
     transcript.scrollTop = transcript.scrollHeight;
@@ -556,11 +580,19 @@
     } catch (e) { memoryError(e); }
     finally { working = false; showChat(); }
   }
-  async function runAction(restore,tool = '') {
+  async function runAction(restore,tool = '',version = null) {
     if (working || !agentEnabled() || !loaded) return;
-    const user = message.value.trim();
-    if (!restore && window.ChatAgent.intent(user) === 'capture') return armScreen();
-    if (restore ? !undoTarget : (!user || (!$('model').value.trim() && !window.ChatAgent.intent(user)))) {
+    const selected=restore ? [] : files.selected();
+    const user = message.value.trim() || (selected.length ? tr('请分析所选文件。','Review the selected files.') : '');
+    const restoring=version || undoTarget;
+    const prompt=restore ? (version ? tr('恢复历史版本','Restore a backup') : undo.textContent) :
+      selected.length ? selected.map(window.ChatFiles.name).join(' · ')+'\n'+user : user;
+    if (selected.length && !$('model').value.trim()) {
+      response.textContent=tr('请点「选择模型」，附件会保留。','Choose a model. Your selection will stay attached.');
+      return;
+    }
+    if (!restore && !selected.length && window.ChatAgent.intent(user) === 'capture') return armScreen();
+    if (restore ? !restoring : (!user || (!$('model').value.trim() && !window.ChatAgent.intent(user)))) {
       response.textContent = t('missing'); return;
     }
     const token = ++session, dest = destination(), rev = state.revision;
@@ -570,16 +602,25 @@
     include.checked = false;
     showChat();
     try {
-      draw(restore ? undo.textContent : user);
-      const answer = await window.ChatAgent.run({user,restore:restore ? undoTarget : null,rev,valid,tr,
+      draw(prompt);
+      const answer = await window.ChatAgent.run({user,restore:restore ? restoring : null,rev,valid,tr,selected,
         tool,authorize,writable:agentWritable,progress:text => { response.textContent = text; }});
+      if (answer.picker) {
+        draw();
+        working=false;
+        response.textContent='';
+        if (valid()) await files.browse(answer.query);
+        return;
+      }
       if (answer.capture) {
         draw();
         working = false;
         return armScreen();
       }
       if (answer.changed) undoTarget = answer.undo || null;
-      turns = turns.concat({operation:true,user:restore ? undo.textContent : user,assistant:answer.text}).slice(-12);
+      if (selected.length) files.reset();
+      turns = turns.concat({operation:true,user:prompt,assistant:answer.text,
+        file:answer.changed ? answer.undo || restoring : null}).slice(-12);
       draw();
       if (!restore) message.value = '';
       response.textContent = '';
@@ -603,7 +644,7 @@
     return tr('无法读取新截图，请检查主机相册与网络。','Cannot read a fresh capture. Check gallery access and connection.');
   }
   async function armScreen(incoming) {
-    if (working || ticket || attachment) return;
+    if (working || ticket || attachment || files.selected().length || files.active()) return;
     if (!agentEnabled()) { response.textContent = agentInfo.textContent; return; }
     if (!$('model').value || isBuddy()) { response.textContent = screenError({status:415}); return; }
     const id = ++captureId;
@@ -666,6 +707,14 @@
   dismiss.onclick = () => { discardScreen(); showChat(); };
   undo.onclick = () => runAction(true);
   send.onclick = async () => {
+    if (working || !loaded || ticket || files.active()) return;
+    const query = !attachment ? window.ChatFiles.search(message.value) : null;
+    if (query!==null) {
+      if (!agentEnabled()) { response.textContent=agentInfo.textContent; return; }
+      response.textContent=message.value='';
+      return files.browse(query);
+    }
+    if (files.selected().length) return runAction(false);
     const shot = attachment;
     const routing = !shot && agentEnabled();
     const sentAt = session, recipientAtSend = destination();
@@ -735,6 +784,7 @@
     showCancellations();
     document.body.classList.toggle('chat-page',page === 'memory' && !quickOrigin);
     for (const [node,zh,en] of labels) node.textContent = tr(zh,en);
+    if (page !== 'memory' && files.active()) files.hide();
     if (page !== 'memory' && working) { session++; finishApproval(false); }
     if (page !== 'memory' && (ticket || attachment)) discardScreen();
     showPolicy();
@@ -748,8 +798,8 @@
     else if (state) { fetching++; assignPolicy(null,false); }
   }
   window.installQuickChat({tr,native,add,field,select,status,bar,message,response,agentEnabled,
-    ready:() => loaded && !working, busy:()=>working && !!loaded, blocked:() => working || pending || ticket || attachment,
-    policy:() => state, armScreen, discard:() => { discardScreen(); showChat(); }});
+    ready:() => loaded && !working, busy:()=>working && !!loaded, blocked:() => working || pending || ticket || attachment || files.active() || files.selected().length,
+    policy:() => state, armScreen, discard:() => { files.reset(); discardScreen(); showChat(); }});
   document.addEventListener('agent-status',connected);
   document.addEventListener('agent-render',update);
   connected();

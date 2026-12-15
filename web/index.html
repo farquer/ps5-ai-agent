@@ -81,7 +81,7 @@
   'use strict';
   // Keep recovery independent of the app. Only retry a failed download,
   // never re-execute a script which already ran or repeat a user action.
-  var files=['workbuddy-sdk.js','workbuddy.js','app.js','chat-agent.js','quick-chat.js',
+  var files=['workbuddy-sdk.js','workbuddy.js','app.js','chat-agent.js','chat-files.js','quick-chat.js',
              'agent-tools.js','skill-center.js','diagnostics.js','files.js','update-manager.js'];
   var error=document.getElementById('bootFailure'), timer, index=0;
   document.getElementById('retryBoot').onclick=function () { location.reload(); };

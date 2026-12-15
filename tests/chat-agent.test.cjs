@@ -73,3 +73,22 @@ const {intent, route, run} = window.ChatAgent;
     assert.equal(intent(q),'standby');
   console.log('PASS power commands require a verb, topic names are not commands');
 })().catch(error => {console.error(error);process.exitCode=1;});
+
+require('../web/chat-files.js');
+{
+  const {search,matches}=window.ChatFiles;
+  const file={scope:'app',path:'demo/settings.ini'};
+  for (const q of ['帮我找一下 demo 的配置文件','请帮我搜索PS5上所有的 ini 文件','settings.ini 在哪里？',
+                   '查找名为 settings.ini 的文件','有哪些配置文件？','Find all config files','Search for demo settings.ini']) {
+    assert.notEqual(search(q),null,q);
+    assert.ok(matches(file,search(q)),q);
+  }
+  for (const q of ['找一下风扇配置','列出日志文件','list JSON files','查找工作区文件','帮我查找其他应用的配置文件'])
+    assert.ok(!matches(file,search(q)),q);
+  for (const q of ['帮我找一个好玩的游戏','找出文件里的内容','修改 settings.ini','请帮我分析日志','Find and edit foo.json','What is a config file?'])
+    assert.equal(search(q),null,q);
+  for (const q of ['查看最近修改过的文件','你改了哪些文件','查看文件修改历史','Show recent changes'])
+    assert.equal(search(q),'最近修改',q);
+  assert.equal(search('查询风扇转速'),null);
+  console.log('PASS bilingual local filename, app, scope and configuration search without intercepting edits or questions');
+}

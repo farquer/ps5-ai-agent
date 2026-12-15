@@ -270,6 +270,138 @@ def exercise(browser,tmp,cert):
         assert post('policy/get')['agentAccess']=='write'
         assert post('read',dict(scope='workspace',path='title.txt'))['text']=='开始\n'
         print('PASS global setting and changed workspace file survive service restart')
+    picker_tests(browser,tmp,data,cert,cfg,original)
+
+
+
+def picker_tests(browser,tmp,data,cert,cfg,original):
+    ws=data/'workspace'
+    twin=ws/'settings.ini'
+    twin.write_bytes(b'language=en\nsource=workspace\n')
+    cfg.write_bytes(original)
+    log=ws/'game.log'
+    log.write_text('game started')
+    (ws/'crash.log').write_text('token=should-not-leave')
+    errors=[]
+    phone=browser.new_page(locale='zh-CN',is_mobile=True,has_touch=True,viewport={'width':390,'height':844})
+    phone.on('pageerror',lambda e:errors.append(str(e)))
+    phone.set_default_timeout(6000)
+    el=lambda x:phone.locator('#'+x)
+    def chat(lan):
+        phone.goto(lan)
+        phone.locator('[data-page="models"]').click()
+        el('provider').select_option('Zhipu GLM')
+        expect(el('model')).to_have_value('fixture')
+        phone.locator('[data-page="memory"]').click()
+        expect(el('chatFiles')).to_be_enabled()
+    def send(q):
+        el('chatMessage').fill(q)
+        el('chatSend').click()
+    def row(term):
+        return phone.locator('.chat-file-row').filter(has_text=term)
+    def choose(term):
+        el('chatFiles').click()
+        row(term).click()
+    def changes():
+        el('chatFiles').click()
+        el('chatChanges').click()
+        row('demo').filter(has_text='settings.ini').click()
+        phone.locator('.chat-file-version').first.click()
+        expect(el('chatFileList').locator('.f-diff')).to_contain_text('language=')
+    with running_host(tmp,data,cert) as lan:
+        rev=permission('ask')['revision']
+        chat(lan)
+        calls.clear()
+        outbound=[]
+        phone.on('request',lambda req:outbound.append(req.url) if req.url.endswith('/api/edit') else None)
+        send('帮我找一下 demo 的配置文件')
+        expect(row('settings.ini')).to_have_count(1)
+        expect(row('settings.ini')).to_contain_text('demo')
+        assert not outbound
+        assert phone.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        el('chatFileSearch').fill('settings.ini')
+        expect(row('settings.ini')).to_have_count(2)
+        row('demo').click()
+        expect(el('chatAttachments')).to_contain_text('settings.ini')
+        expect(el('chatScreen')).to_be_disabled()
+        el('chatAttachments').locator('button').click()
+        expect(el('chatAttachments')).to_be_hidden()
+        assert not outbound
+        print('PASS mobile local search, app labels distinguish identical names, remove file, no model traffic')
+        send('找一下 demo 的 settings.ini')
+        row('settings.ini').click()
+        send('查询当前语言')
+        expect(el('chatTranscript')).to_contain_text('语言为英文')
+        assert [r[0] for r in calls]==['inspect'] and calls[-1][2]==original.decode()
+        assert not (data/'memory.json').exists()
+        print('PASS one selected file only, no other candidates sent and no chat history persisted')
+        choose('game.log')
+        choose('title.txt')
+        send('分析这两个文件')
+        expect(el('chatAttachments')).to_be_hidden()
+        assert [f['text'] for f in json.loads(calls[-1][2])]==['game started', '开始\n']
+        assert log.read_text()=='game started'
+        arg=dict(scope='workspace',path='game.log',policyRevision=rev)
+        for op in ['read','write','restore','versions','version','attachment']:
+            post('agent/'+op,arg,403,lan)
+        assert post('agent/attachment',dict(arg,approved=True),origin=lan)['readOnly']
+        choose('crash.log')
+        n=len(outbound)
+        send('查询日志')
+        expect(el('chatStatus')).to_contain_text('凭据')
+        assert len(outbound)==n
+        el('chatAttachments').locator('button').click()
+        print('PASS selected logs are read only, joint analysis and credential filtering before any model call')
+        send('修改 settings.ini 的语言为中文')
+        expect(row('settings.ini')).to_have_count(2)
+        row('settings.ini').filter(has_text='工作区').click()
+        expect(el('chatMessage')).to_have_value('修改 settings.ini 的语言为中文')
+        el('chatSend').click()
+        expect(el('chatDecline')).to_be_focused()
+        el('chatDecline').click()
+        expect(el('chatStatus')).to_contain_text('取消')
+        assert twin.read_bytes()==b'language=en\nsource=workspace\n' and cfg.read_bytes()==original
+        el('chatSend').click()
+        expect(el('approvalDescription')).to_contain_text('workspace/settings.ini')
+        el('chatApprove').click()
+        expect(el('chatTranscript')).to_contain_text('已写入并回读')
+        assert twin.read_bytes()==b'language=zh\nsource=workspace\n' and cfg.read_bytes()==original
+        phone.locator('.chat-history').last.click()
+        phone.locator('.chat-file-version').first.click()
+        expect(el('chatFileList')).to_contain_text('language=en')
+        el('fileTrayClose').click()
+        print('PASS a canceled change keeps the attachment. Approval changes the exact selected twin and links to its backup')
+        el('chatFiles').click()
+        row('settings.ini').filter(has_text='demo').click()
+        send('修改选中的语言为中文')
+        el('chatApprove').click()
+        expect(el('chatAttachments')).to_be_hidden()
+        assert cfg.read_bytes()==original.replace(b'en',b'zh')
+        assert not (data/'console-files.txt').exists()
+        print('PASS ask mode app edit through picker, on-disk CRLF preserved without a file grant list')
+    with running_host(tmp,data,cert) as lan:
+        chat(lan)
+        n=len(outbound)
+        changes()
+        el('chatFileRestore').click()
+        el('chatApprove').click()
+        expect(el('chatTranscript')).to_contain_text('已恢复并回读')
+        assert cfg.read_bytes()==original and len(outbound)==n
+        changes()
+        cfg.write_text('changed externally')
+        el('chatFileRestore').click()
+        el('chatApprove').click()
+        expect(el('chatStatus')).to_contain_text('已更改')
+        assert cfg.read_text()=='changed externally'
+        print('PASS changes survive service restart, local version comparison and verified restore, stale restore rejected')
+        permission('read')
+        chat(lan)
+        changes()
+        expect(el('chatFileRestore')).to_have_count(0)
+        el('fileTrayClose').click()
+        assert not errors,errors
+        phone.close()
+        print('PASS read-only history has no restore action, no mobile JS errors')
 
 
 if __name__=='__main__':

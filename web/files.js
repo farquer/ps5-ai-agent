@@ -5,7 +5,7 @@
   const maxFiles = 6, maxBytes = 1048576;
   const words = {
     browse:['主机文件','Console files'], refresh:['刷新目录','Refresh list'],
-    search:['搜索文件名或路径','Search by filename or path'], filter:['范围','Scope'],
+    search:['搜索文件名或应用','Search by file or app name'], filter:['范围','Scope'],
     all:['全部文件','All files'], work:['工作区','Workspace'], apps:['应用配置','App configs'], fan:['风扇配置','Fan config'],
     writable:['可编辑','Editable'], readonly:['只读','Read only'], unsupported:['无法打开','Unsupported'],
     limit:['点击文件名直接打开。支持编辑 1 MiB 以内的 UTF-8 文本。','Open a file by name. The editor supports UTF-8 text up to 1 MiB.'],

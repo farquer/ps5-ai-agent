@@ -2,9 +2,9 @@
 
 [简体中文](#简体中文) · [Simulation and console checklist](reports/simulation-v0.5.0.md)
 
-This review targets `v0.5.6` on firmware 13.60. The numbers refer to the console checklist. Source links pin the reviewed commits. A hardware report belongs to its author, app, model and loader. **This ELF has not run on a PS5 here.** The SDK is the community payload SDK. Desktop tests exercise our code with local HTTP, fixture files, simulated PS5 calls and browser input.
+This review targets `v0.5.7` on firmware 13.60. The numbers refer to the console checklist. Source links pin the reviewed commits. A hardware report belongs to its author, app, model and loader. **This ELF has not run on a PS5 here.** The SDK is the community payload SDK. Desktop tests exercise our code with local HTTP, fixture files, simulated PS5 calls and browser input.
 
-## Quick chat in v0.5.6
+## Quick chat in v0.5.7
 
 The etaHEN daemon uses the [foreground account](https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/source/main.cpp#L194-L201). Its public header describes [standard port and button masks](https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/include/pad.hpp#L9-L41), the [pad data layout including connection state](https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/include/pad.hpp#L44-L104) and [pad functions](https://github.com/etaHEN/etaHEN/blob/dafa13b562ddb137a4b4a97b9aaa287c0c57cc9c/Source%20Code/daemon/include/pad.hpp#L145-L149). OpenOrbis documents the [existing handle query](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/blob/0a1aaf9dd4a92695538bdeb09fb056d06dd11725/include/orbis/Pad.h#L23-L32). The v0.50 PS5 SDK stubs export these symbols. The standard data layout and existing-handle convention are compatibility assumptions that need a real DualSense and firmware 13.60. None of these references guarantees input delivery while another title has focus.
 
@@ -12,7 +12,7 @@ The etaHEN daemon uses the [foreground account](https://github.com/etaHEN/etaHEN
 
 The [SunshinePS5 13.60 hardware report](https://github.com/jefflouisma/SunshinePS5/blob/79aa51dfa0bbe743dc3ce1ad27649931de25c95e/tools/ps5-probes/README.md#L1263-L1272) records `scePadGetHandle` returning `0x80920008` and `scePadOpen` returning `0x809b0081` in a standalone payload. The same project used a separate foreground app to read input. This is a reproducible **test case** for our simulated API. A v0.5.5 log that just says `unavailable` cannot identify the operation or its result on another PS5.
 
-13.60 上有独立 payload 同时无法获取和打开手柄句柄的实测记录。这里用这两个返回码做故障模拟。v0.5.5 只记录 `unavailable`，无法据此判定本机遇到了同一问题。v0.5.6 仅在本机页面和启动日志显示失败步骤及返回码，不记录用户 ID、手柄句柄值或按键内容。
+13.60 上有独立 payload 同时无法获取和打开手柄句柄的实测记录。这里用这两个返回码做故障模拟。v0.5.5 只记录 `unavailable`，无法据此判定本机遇到了同一问题。v0.5.7 仅在本机页面和启动日志显示失败步骤及返回码，不记录用户 ID、手柄句柄值或按键内容。
 
 ### Fixed controller shortcut
 
@@ -83,7 +83,7 @@ python3 tests/verify_usb.py --fan-source /tmp/ps5-fan-reference.c
 
 [返回中文 README](../README.zh-CN.md)
 
-v0.5.6 的前台用户查询、标准手柄端口、按键位和连接标志依据上方固定版本的 etaHEN 源码，已有句柄查询参考 OpenOrbis 头文件。已确认 v0.50 PS5 SDK 存根导出这些符号。手柄数据布局、句柄复用和游戏前台时的按键投递仍需在 13.60 真机验证。
+v0.5.7 的前台用户查询、标准手柄端口、按键位和连接标志依据上方固定版本的 etaHEN 源码，已有句柄查询参考 OpenOrbis 头文件。已确认 v0.50 PS5 SDK 存根导出这些符号。手柄数据布局、句柄复用和游戏前台时的按键投递仍需在 13.60 真机验证。
 
 [固定手柄快捷键](#fixed-controller-shortcut)使用同一手柄的 L3 + R3。按住 350 毫秒切换一次，松开任一键后才能再次触发。刚连接时先松开两键。模拟测试覆盖句柄获取失败、恢复重按、浏览器和原生输入去重。实机能否取得句柄仍需根据诊断结果判断。
 

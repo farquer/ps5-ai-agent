@@ -77,7 +77,7 @@ window.ChatAgent = (() => {
     return shape(result,'ps5Tool') && ['inspect','edit','capture','health'].includes(result.ps5Tool) ? result.ps5Tool : '';
   }
 
-  async function run({user,restore,rev,valid,tr,writable,progress,authorize,tool}) {
+  async function run({user,restore,rev,valid,tr,writable,progress,authorize,tool,selected=[]}) {
     const check = () => { if (!valid()) fail(tr('操作已取消，请检查模型和权限。','Action canceled. Check model and permissions.')); };
     const invalid = () => fail(tr('模型未给出可验证的唯一修改。未写入，请说清应用、文件或字段和目标值。',
       'No verifiable change. Nothing written. Specify the app, file or setting and desired value.'));
@@ -121,8 +121,38 @@ window.ChatAgent = (() => {
       return saved;
     };
     if (restore) {
-      await write('restore',restore,tr('撤销上次修改','Undo the previous change')+' · '+location(restore));
+      await write('restore',restore,tr('恢复备份','Restore backup')+' · '+location(restore));
       return {changed:true,text:tr('已恢复并回读 · ','Restored and verified · ')+location(restore)};
+    }
+    // A picker submission is confined to the attachments, even if the
+    // question also names another file, a screenshot or a power command.
+    if (selected.length) {
+      if (selected.length > 6) invalid();
+      const documents = [];
+      for (const f of selected) {
+        const target = {scope:f.scope,path:f.path};
+        progress(tr('正在读取 · ','Reading · ')+location(target));
+        const doc = await request('attachment',{...target,approved:true});
+        check();
+        if (!clean(doc.text)) invalid();
+        if (bytes(doc.text)>1048576) invalid();
+        documents.push({target,doc});
+      }
+      const {target,doc} = documents[0];
+      if (documents.length > 1 || doc.readOnly || bytes(doc.text)>limit) {
+        const content = documents.length === 1 ? doc.text : JSON.stringify(
+          documents.map(({target,doc},i)=>({file:i+1,name:target.path.split('/').pop(),text:doc.text})));
+        if (bytes(content)>1048576) fail(tr('附件合计超过 1 MiB，请减少文件。','Attachments exceed 1 MiB. Remove a file.'));
+        const result = await ask('inspect',
+          'Analyze these read-only attachments. Answer the question in the user language as {"action":"answer","text":"..."}. No edits.',content);
+        if (!answer(result)) invalid();
+        return unchanged(result.text);
+      }
+      // Route without file contents. Only an explicit edit can reach the patch protocol.
+      const decision = await providerRequest('edit',{mode:'route',instruction:user,
+        content:'The user attached one PS5 file. Only classify an explicit change request as an edit.'},valid);
+      check();
+      return processFile(target,doc,route(decision.text || '') === 'edit');
     }
     const direct = intent(user);
     if (direct === 'version' || direct === 'status') {
@@ -154,9 +184,12 @@ window.ChatAgent = (() => {
     if (inventory.fanConfig) files.unshift({scope:'fan',path:inventory.fanConfig});
     const explicit = files.filter(f => user.includes(location(f)));
     const names = files.filter(f => user.includes(f.path.split('/').pop()));
+    // Ambiguous names need a human choice before a write, even in direct mode.
+    if (tool === 'edit' && !explicit.length && names.length>1)
+      return {picker:true,query:names[0].path.split('/').pop()};
     const candidates = explicit.length ? explicit : names.length ? names : files;
     if (candidates.length > 160 || (inventory.partial && !explicit.length && !names.length))
-      fail(tr('目录较大或扫描不完整，请在指令中写出文件名。','Large or partial inventory. Include the file name in your request.'));
+      return {picker:true};
     const list = candidates.map((f,id) => ({id,file:location(f)}));
     progress(tr('AI 正在识别操作和目标…','Identifying the requested action and target…'));
     const protocol = 'Choose one tool as JSON. For hardware, firmware, temperature, uptime or storage request {"action":"status"}. For startup, app version, registration or connectivity request {"action":"diagnostics"}. For viewing the current screen use {"action":"capture"}. For files choose a matching id from inventory. Return {"action":"read","id":0} for questions, {"action":"edit","id":0} only for explicit edits, or {"action":"list"}. Never infer edits from questions. Use {"action":"answer","text":"..."} to explain readings, ask for clarification or state an unsupported action in the user language. Do not invent data, capabilities or successful operations. No power actions via model. No repeating tools.';
@@ -178,34 +211,37 @@ window.ChatAgent = (() => {
       return {text:[source,plan.text].filter(Boolean).join('\n\n')};
     }
     if (answer(plan)) return unchanged(plan.text);
-    if (shape(plan,'action') && plan.action === 'list') return unchanged(list.map(o => o.file).join('\n') || tr('没有可用文件。','No eligible files.'));
+    if (shape(plan,'action') && plan.action === 'list') return {picker:true};
     if (!shape(plan,'action id') || !['read','edit'].includes(plan.action) ||
         !Number.isInteger(plan.id) || !candidates[plan.id]) invalid();
     const target = candidates[plan.id], editing = plan.action === 'edit';
     if (editing && tool !== 'edit') invalid();
     if (editing && !writable()) locked();
     progress(tr('正在读取 · ','Reading · ')+location(target));
-    const file = await request('read',target);
-    check();
-    if (!clean(file.text) || bytes(file.text)>limit) invalid();
-    if (editing && (file.readOnly || !writable())) locked();
-    if (editing && file.backupUnavailable) fail(t('backupError'));
-    progress(tr('AI 正在处理 · ','Processing · ')+location(target));
-    const proposal = await ask(editing ? 'patch' : 'inspect',editing ?
-      'Document is the raw text. Return {"action":"patch","edits":[{"before":"exact unique original substring","after":"replacement"}]}. Use minimal literal replacements, no regex, no unrelated changes. Preserve formatting, syntax and comments. Do not change anything for a question or an unclear request. If unsafe, unnecessary or unclear return {"action":"answer","text":"brief reason in user language"}.' :
-      'Read the document and answer the question in the user language as {"action":"answer","text":"..."}. No changes.',
-      file.text);
-    if (answer(proposal)) return unchanged(location(target)+'\n'+proposal.text);
-    if (!editing || !shape(proposal,'action edits') || proposal.action !== 'patch') invalid();
-    const text = change(file.text,proposal.edits,target,invalid);
-    if (text === file.text) return unchanged(location(target));
-    // The approval card scrolls. Never hide the end of a proposed replacement.
-    const changes = proposal.edits.map(e => e.before+' → '+e.after).join('\n');
-    const saved = await write('write',{...target,revision:file.revision,text},location(target)+'\n'+changes);
-    return {changed:true,undo:{...target,revision:saved.revision,backupRevision:file.revision},
-      text:tr('已写入并回读 · ','Written and verified · ')+location(target)+'\n'+
-      changes+
-      (target.scope === 'workspace' ? '' : tr('\n应用可能需要重新加载配置。','\nThe app may need to reload its settings.'))};
+    return processFile(target,await request('read',target),editing);
+
+    async function processFile(target,file,editing) {
+      check();
+      if (!clean(file.text) || bytes(file.text)>limit) invalid();
+      if (editing && (file.readOnly || !writable())) locked();
+      if (editing && file.backupUnavailable) fail(t('backupError'));
+      progress(tr('AI 正在处理 · ','Processing · ')+location(target));
+      const proposal = await ask(editing ? 'patch' : 'inspect',editing ?
+        'Document is the raw text. Return {"action":"patch","edits":[{"before":"exact unique original substring","after":"replacement"}]}. Use minimal literal replacements, no regex, no unrelated changes. Preserve formatting, syntax and comments. Do not change anything for a question or an unclear request. If unsafe, unnecessary or unclear return {"action":"answer","text":"brief reason in user language"}.' :
+        'Read the document and answer the question in the user language as {"action":"answer","text":"..."}. No changes.',
+        file.text);
+      if (answer(proposal)) return unchanged(location(target)+'\n'+proposal.text);
+      if (!editing || !shape(proposal,'action edits') || proposal.action !== 'patch') invalid();
+      const text = change(file.text,proposal.edits,target,invalid);
+      if (text === file.text) return unchanged(location(target));
+      // The approval card scrolls. Never hide the end of a proposed replacement.
+      const changes = proposal.edits.map(e => e.before+' → '+e.after).join('\n');
+      const saved = await write('write',{...target,revision:file.revision,text},location(target)+'\n'+changes);
+      return {changed:true,undo:{...target,revision:saved.revision,backupRevision:file.revision},
+        text:tr('已写入并回读 · ','Written and verified · ')+location(target)+'\n'+
+        changes+
+        (target.scope === 'workspace' ? '' : tr('\n应用可能需要重新加载配置。','\nThe app may need to reload its settings.'))};
+    }
   }
   return Object.freeze({run,intent,route});
 })();

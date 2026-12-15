@@ -146,7 +146,7 @@ def cached_page(browser):
 
 def script_recovery(browser):
     with sample(False) as (_, lan):
-        for name in ['app.js', 'quick-chat.js', 'agent-tools.js']:
+        for name in ['app.js', 'chat-files.js', 'quick-chat.js', 'agent-tools.js']:
             page = new_page(browser)
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))

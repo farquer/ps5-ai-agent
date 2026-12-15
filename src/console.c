@@ -154,7 +154,7 @@ app_root(void) {
 #endif
 }
 
-struct scan { unsigned seen; int partial; cJSON *files; int apps; int agent; };
+struct scan { unsigned seen; int partial; cJSON *files; int apps; int agent; int attachments; };
 
 static void
 scan_dir(int fd, const char *prefix, unsigned depth, struct scan *scan) {
@@ -179,7 +179,7 @@ scan_dir(int fd, const char *prefix, unsigned depth, struct scan *scan) {
       if(sub < 0) { scan->partial = 1; continue; }
       scan_dir(sub, path, depth+1, scan);
       close(sub);
-    } else if(eligible(&st) && (!scan->agent || (text_name(path) && st.st_size <= TEXT_LIMIT)) &&
+    } else if(eligible(&st) && (!scan->agent || ((text_name(path) || (scan->attachments && log_name(path))) && st.st_size <= TEXT_LIMIT)) &&
               (!scan->apps || app_setting(path)) &&
               policy_permits(scan->apps ? "app" : "workspace",path,0)) {
       cJSON *row = cJSON_CreateObject();
@@ -299,7 +299,7 @@ granted_files(const char *wanted, char leaf[256], cJSON *inventory) {
 }
 
 static int
-inventory(cJSON *out, int agent) {
+inventory(cJSON *out, int agent, int attachments) {
   int fd = workspace();
   if(fd < 0) return 503;
   struct statfs fs;
@@ -308,7 +308,7 @@ inventory(cJSON *out, int agent) {
      (double)fs.f_bavail <= (double)fs.f_blocks)
     cJSON_AddNumberToObject(out, "availableBytes", fs.f_bavail > 0 ? (double)fs.f_bavail * fs.f_bsize : 0);
   else cJSON_AddNullToObject(out, "availableBytes");
-  struct scan scan = { .agent = agent, .files = cJSON_AddArrayToObject(out, "files") };
+  struct scan scan = { .agent = agent, .attachments = attachments, .files = cJSON_AddArrayToObject(out, "files") };
   scan_dir(fd, "", 0, &scan);
   if(agent || policy_agent_access(NULL)) {
     int home = app_root();
@@ -388,6 +388,41 @@ private_dir(const char *name, int create) {
     return -1;
   }
   return fd;
+}
+
+static int
+backup_name(const char *scope, const char *path, char name[BACKUP_NAME+1]) {
+  char key[PATH_CAP+16];
+  int n = snprintf(key, sizeof(key), "%s:%s", scope, path);
+  if(n < 0 || n >= (int)sizeof(key) || digest_hex(key, (size_t)n, name)) return -1;
+  strcpy(name+64, ".bak");
+  return 0;
+}
+
+/* Only annotate authorized inventory rows. Never enumerate or return raw backup
+ * names. The full version and content checks still run at preview and restore. */
+static void
+mark_backup(int fd, cJSON *row, const char *scope, const char *path) {
+  struct stat st;
+  char name[BACKUP_NAME+1];
+  if(path && !backup_name(scope,path,name) &&
+     !fstatat(fd,name,&st,AT_SYMLINK_NOFOLLOW) && eligible(&st) &&
+     st.st_uid == geteuid() && (st.st_mode & 07777) == 0600)
+    cJSON_AddNumberToObject(row,"backedUpAt",(double)st.st_mtime);
+}
+
+static int
+mark_history(cJSON *out) {
+  int fd = private_dir("backups",0);
+  if(fd < 0) return errno == ENOENT ? 200 : 503;
+  cJSON *row;
+  cJSON_ArrayForEach(row,cJSON_GetObjectItemCaseSensitive(out,"files")) {
+    const char *scope = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row,"scope"));
+    mark_backup(fd,row,scope ? scope : "workspace",cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row,"path")));
+  }
+  mark_backup(fd,out,"fan",cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(out,"fanConfig")));
+  close(fd);
+  return 200;
 }
 
 enum file_kind { TARGET, BACKUP, HISTORY };
@@ -650,9 +685,11 @@ file_action(const cJSON *in, const char *action, cJSON *out, int agent) {
   int fan = !strcmp(scope, "fan"), backups = -1;
   int discovered = !strcmp(scope,"app") && app_setting(path) && policy_agent_access(NULL) &&
                    granted_files(path,NULL,NULL) < 0;
-  if(agent && (private_name(path) || log_name(path) || (!strcmp(scope,"app") && !app_setting(path)))) return 403;
+  int attachment = agent && !strcmp(action,"attachment");
+  if(attachment && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in,"approved"))) return 403;
+  if(agent && (private_name(path) || (log_name(path) && !attachment) || (!strcmp(scope,"app") && !app_setting(path)))) return 403;
   if(!agent && discovered && writing && policy_agent_access(NULL) != 2) return 403;
-  char leaf[256], key[PATH_CAP+16], name[BACKUP_NAME+1];
+  char leaf[256], name[BACKUP_NAME+1];
   int parent = file_parent(scope, path, leaf,agent);
   if(parent < 0) return fan && writing ? 409 : 404;
   if(!policy_permits(scope,path,writing)) { close(parent); return 403; }
@@ -676,9 +713,7 @@ file_action(const cJSON *in, const char *action, cJSON *out, int agent) {
     if(!expected || ((restoring || selecting) ? (input || !backup_revision) : !proposal)) { status = 400; goto done; }
     if(strcmp(expected, current.revision)) { status = 409; goto done; }
   }
-  int n = snprintf(key, sizeof(key), "%s:%s", scope, path);
-  if(n < 0 || n >= (int)sizeof(key) || digest_hex(key, (size_t)n, name)) { status = 500; goto done; }
-  strcpy(name+64, ".bak");
+  if(backup_name(scope,path,name)) { status = 500; goto done; }
   backups = private_dir("backups",writing);
   int found = backups >= 0 ? read_text(backups, name, BACKUP, &previous) : (errno == ENOENT ? 404 : 503);
   if((found != 200 && found != 404) || (writing && backups < 0)) {
@@ -694,7 +729,7 @@ file_action(const cJSON *in, const char *action, cJSON *out, int agent) {
       while(i < history.count && strcmp(backup_revision,history.items[i].revision)) i++;
       if(i == history.count) { status = 409; goto done; }
       proposal = history.items[i].text;
-      if(discovered && has_credentials(proposal)) { status = 403; goto done; }
+      if((agent || discovered) && has_credentials(proposal)) { status = 403; goto done; }
       if(selecting) {
         if(!cJSON_AddStringToObject(out,"text",proposal) ||
            !cJSON_AddStringToObject(out,"revision",backup_revision)) status = 500;
@@ -740,12 +775,11 @@ console_request(const char *action, const cJSON *in, const char *raw, size_t siz
   int agent = !strncmp(action,"agent/",6);
   if(agent) {
     action += 6;
-    if(strcmp(action,"inventory") && strcmp(action,"read") && strcmp(action,"write") &&
-       strcmp(action,"restore")) return 404;
+    if(!strcmp(action,"audit")) return 404;
   }
   int scan = !strcmp(action,"inventory");
   int audit = !strcmp(action,"audit");
-  if(!scan && !audit && strcmp(action,"read") && strcmp(action,"write") &&
+  if(!scan && !audit && !(agent && !strcmp(action,"attachment")) && strcmp(action,"read") && strcmp(action,"write") &&
      strcmp(action,"versions") && strcmp(action,"version") && strcmp(action,"restore")) return 404;
   console_lock();
   int status;
@@ -756,13 +790,18 @@ console_request(const char *action, const cJSON *in, const char *raw, size_t siz
       return access < 0 ? 409 : 403;
     }
   }
-  if(scan) status = inventory(*out,agent);
+  if(scan) {
+    int picker = agent && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in,"picker"));
+    status = inventory(*out,agent,picker);
+    if(status == 200 && picker && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in,"withHistory")))
+      status = mark_history(*out);
+  }
   else if(audit) status = audit_list(*out);
   else {
     status = file_action(in,action,*out,agent);
     const char *scope = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"scope"));
     const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"path"));
-    audit_record(action,scope,path,status,*out);
+    audit_record(!strcmp(action,"attachment") ? "read" : action,scope,path,status,*out);
   }
   console_unlock();
   return status;
