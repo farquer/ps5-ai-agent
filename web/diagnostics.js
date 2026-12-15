@@ -1,4 +1,3 @@
-/* Local, read-only checks and a bounded history for this page session. */
 (() => {
   'use strict';
   const root = $('diagnostics');
@@ -6,9 +5,8 @@
   if (!root) return;
   const tr = (en, zh) => language() === 'zh' ? zh : en;
   const visible = () => !root.hidden && !document.hidden;
-  let report, address = '', interval, locale, busy = false, sampling = false, failed = false;
+  let report, address = '', active = false, locale, busy = false, failed = false;
   let result = '', confirming = false;
-  const samples = [];
 
   function add(parent, tag, text, id) {
     const node = document.createElement(tag);
@@ -51,9 +49,6 @@
     if (consoleBrowser) add(details, 'p', tr('To save the report, open Diagnostics on a phone or computer.',
       '如需保存报告，请在手机或电脑上打开「诊断」。'));
 
-    const history = card(tr('Live trends', '状态趋势'));
-    add(history, 'p', '', 'diagSampling');
-    add(history, 'div', '', 'diagTrends');
     const startup = card(tr('First startup attempt', '本次启动的首次尝试'));
     add(startup, 'p', tr('Timings and codes stay unchanged after retries. Current status is shown above.',
                          '重试后仍保留首次尝试的耗时与错误码。当前状态请看上方。'));
@@ -160,70 +155,6 @@
   }
 
   const gib = bytes => (bytes / 1073741824).toFixed(2) + ' GiB';
-  const uptime = seconds => Math.floor(seconds / 3600) + ' h ' + Math.floor(seconds / 60 % 60) + ' min';
-  function plot(parent, values) {
-    const numbers = values.filter(Number.isFinite);
-    if (!numbers.length) return;
-    const canvas = add(parent, 'canvas');
-    canvas.width = 320;
-    canvas.height = 64;
-    canvas.setAttribute('aria-hidden', 'true');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const low = Math.min(...numbers), high = Math.max(...numbers);
-    ctx.strokeStyle = ctx.fillStyle = getComputedStyle(parent).getPropertyValue('--accent').trim();
-    ctx.lineWidth = 3;
-    let last = false;
-    ctx.beginPath();
-    values.forEach((value, i) => {
-      if (!Number.isFinite(value)) { last = false; return; }
-      const x = 4 + i * 312 / Math.max(1, values.length - 1);
-      const y = high > low ? 59 - (value - low) / (high - low) * 54 : 32;
-      if (last) ctx.lineTo(x, y);
-      else ctx.moveTo(x, y);
-      ctx.fillRect(x - 2, y - 2, 4, 4);
-      last = true;
-    });
-    ctx.stroke();
-  }
-  function trends() {
-    const parent = $('diagTrends');
-    parent.textContent = '';
-    $('diagSampling').textContent = tr('Every 15 s while visible. Last 40 samples in this tab. IPv4 indicates an assigned address only.',
-      '页面可见时每 15 秒采样，当前标签页仅保留最近 40 次。IPv4 仅表示已分配地址。') + ' · ' + samples.length + '/40';
-    const readings = [
-      ['cpuC', tr('CPU temperature', 'CPU 温度'), n => n + ' °C'],
-      ['socC', tr('SoC temperature', 'SoC 温度'), n => n + ' °C'],
-      ['freeBytes', tr('Free storage', '剩余空间'), gib],
-      ['uptimeSeconds', tr('System uptime', '系统运行时间'), uptime],
-      ['networkState', 'IPv4', n => n ? tr('Assigned', '已分配') : tr('No address', '无地址')]
-    ];
-    for (const [key, title, format] of readings) {
-      const values = samples.map(s => s[key]);
-      const latest = values[values.length - 1];
-      const panel = add(parent, 'div');
-      add(panel, 'span', title);
-      add(panel, 'strong', Number.isFinite(latest) ? format(latest) : label('unavailable'));
-      plot(panel, values);
-    }
-  }
-  function record(health) {
-    const {cpuC, socC, freeBytes, uptimeSeconds, networkState} = health;
-    samples.push({cpuC, socC, freeBytes, uptimeSeconds,
-      networkState:networkState === 'ipv4' ? 1 : networkState === 'no-ipv4' ? 0 : null});
-    if (samples.length > 40) samples.shift();
-    trends();
-  }
-  async function sample() {
-    if (!visible() || busy || sampling) return;
-    sampling = true;
-    try {
-      const health = await consoleRequest('health');
-      if (visible()) record(health);
-    } catch (error) {
-      if (visible()) record({});
-    } finally { sampling = false; }
-  }
   async function refresh(retry = false) {
     if (busy) return;
     confirming = false;
@@ -242,7 +173,6 @@
     try {
       report = await consoleRequest('diag/report');
       address = runtime && runtime.lanUrl || '';
-      record(report.health);
     } catch (error) {
       failed = true;
       report = null;
@@ -276,16 +206,14 @@
   }
   function sync() {
     if (!visible()) {
-      clearInterval(interval);
-      interval = null;
+      active = false;
       confirming = false;
       return;
     }
     if (locale !== language()) layout();
     drawReport();
-    trends();
-    if (!interval) {
-      interval = setInterval(sample, 15000);
+    if (!active) {
+      active = true;
       refresh();
     }
   }

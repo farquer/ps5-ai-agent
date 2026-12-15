@@ -13,9 +13,7 @@ button:disabled,option:disabled{cursor:default;opacity:.65}
 @media(max-width:360px){#readings,#services{grid-template-columns:1fr}#readings dd,#services dd{margin-bottom:.6rem}}
 #volumeUsage{width:100%;height:.9rem;accent-color:var(--accent)}
 #volumeInfo{margin-bottom:0;font-weight:600}
-#manualPanel,#fanPanel{margin:.8rem 0}
-#manualPanel{padding:.8rem 1rem;border:1px solid var(--line);border-radius:8px}
-#manualPanel textarea{font-family:monospace}
+#fanPanel{margin:.8rem 0}
 #backupState{margin-top:0}
 #approvalPlan,#providerInfo,#wbGuide{font-size:.94rem}
 #models button,#editor button{margin:.35rem 0}

@@ -25,13 +25,13 @@ def screenshot(page,name):
 
 def exercise(browser,tmp,data,lan):
     initial=post('quick/get')['settings']
-    assert initial==dict(enabled=False,attach=False,chord='triangle',position='right',opacity=100,provider='',model='',revision=0)
+    assert initial==dict(enabled=False,attach=False,position='right',opacity=100,provider='',model='',revision=0)
     for action in ['get','set','active','claim']:
         post('quick/'+action,{},403,lan)
     post('quick/set',dict(settings=initial),403)
     post('quick/active',{},409)
     post('quick/claim',dict(ticket='a'*32,policyRevision=0),409)
-    for bad in [dict(opacity=85),dict(chord='home'),dict(enabled=1),dict(position='top'),dict(revision=1.5),
+    for bad in [dict(opacity=85),dict(chord='triangle'),dict(chord='l3r3'),dict(enabled=1),dict(position='top'),dict(revision=1.5),
                 dict(attach=True,provider=PROVIDER,model=MODELS[0]),dict(attach=True,provider=PROVIDER,model=MODELS[1]),dict(provider=PROVIDER),dict(extra=True)]:
         post('quick/set',dict(settings=dict(initial,**bad),approved=True),422)
     print('PASS local-only quick API, opt-in, invalid button, type, opacity, revision, extra fields and text-only model')
@@ -66,38 +66,43 @@ def exercise(browser,tmp,data,lan):
     page.locator('[data-page="settings"]').click()
     expect(el('quickSave')).to_be_enabled()
     el('quickEnabled').check()
-    el('quickPosition').select_option('left')
-    el('quickOpacity').select_option('90')
-    el('quickChord').select_option('square')
+    expect(el('quickPosition')).to_have_count(0)
+    expect(el('quickOpacity')).to_have_count(0)
+    expect(el('quickChord')).to_have_count(0)
+    expect(el('quickControls')).to_contain_text('L3 + R3')
     el('quickSave').click()
     expect(el('quickStatus')).to_contain_text('仅限当前页面')
     post('quick/set',dict(approved=True,settings=initial),409)
     assert post('quick/get')['settings']['revision']==1
-    print('PASS keyboard shortcut, repeated key, focus, Escape, saved positioning and stale settings refusal')
+    print('PASS keyboard shortcut, repeated key, focus, Escape, fixed layout and stale settings refusal')
     def pad(keys,ms):
         page.evaluate('keys=>{window.pressedKeys=keys}',keys)
         page.wait_for_timeout(ms)
     pad([],200)
     pad([4,5,3],840)
     pad([4,5,2,1],840)
-    pad([4,5,2],310)
+    pad([10,11],200)
     pad(None,150)
-    pad([4,5,2],810)
+    pad([10,11],810)
     expect(el('quickShade')).to_be_hidden()
     pad([],180)
-    pad([4,5,2],950)
+    pad([10,11,4],550)
     expect(el('chatMessage')).to_be_focused()
     expect(el('chatMessage')).to_have_value('草稿')
-    expect(el('memory')).to_have_css('opacity','0.9')
-    assert el('memory').bounding_box()['x']<70
+    expect(el('memory')).to_have_css('opacity','1')
+    assert el('memory').bounding_box()['x']>70
+    pad([],130)
+    pad([10,11],980)
+    expect(el('quickShade')).to_be_hidden()
+    pad([],130)
+    pad([10,11],550)
+    expect(el('chatMessage')).to_be_focused()
     pad([],130)
     pad([1],140)
     expect(el('quickShade')).to_be_hidden()
     pad([],130)
-    print('PASS standard gamepad exact hold, wrong button, extra press, disconnect, release, circle and draft preservation')
+    print('PASS standard gamepad fixed toggle, old shortcuts ignored, extra press, disconnect, release, circle and draft preservation')
     el('quickAttach').check()
-    el('quickPosition').select_option('right')
-    el('quickOpacity').select_option('100')
     el('quickSave').click()
     expect(el('quickStatus')).to_contain_text(MODELS[1])
     el('quickSettings').scroll_into_view_if_needed()
@@ -160,23 +165,24 @@ def simulated(browser,tmp,data):
         return f.read_text().splitlines() if f.exists() else []
     state=lambda:post('quick/get')['status']
     assert post('quick/get')['settings']['attach']
+    assert 'chord' not in post('quick/get')['settings']
     wait(lambda:state()=='unavailable')
     (root/'missing').unlink()
-    press('8c00')
+    press('6')
     wait(lambda:state()=='watching')
     time.sleep(.85)
     assert not launches()
     press('0')
-    press('8c00',.35)
+    press('6',.18)
     press('ffffffff')
     wait(lambda:state()=='unavailable')
-    press('8c00')
+    press('6')
     wait(lambda:state()=='watching')
     time.sleep(.82)
     assert not launches()
     print('PASS native restart, missing PS5 module recovery, controller disconnect and no trigger until released')
     press('0')
-    press('8c00',1.1)
+    press('6',1.1)
     press('0')
     assert not launches()
     gallery=root/'user/av_contents/photo/game'
@@ -203,7 +209,7 @@ def simulated(browser,tmp,data):
     expect(el('screenAttachment')).to_be_hidden()
     print('PASS native chord to fixed browser URL, fresh image handoff, revision and replay protection, one confirmed upload to mock TLS model')
     el('quickClose').click()
-    press('8c00',1.04)
+    press('6',1.04)
     press('0')
     permission('off')
     (gallery/'revoked.png').write_bytes((native.ROOT/'launcher/icon0.png').read_bytes())
@@ -213,17 +219,17 @@ def simulated(browser,tmp,data):
     page.reload()
     wait(lambda:state()=='watching')
     page.wait_for_timeout(1800)
-    press('8c00',1.05)
+    press('6',1.05)
     press('0')
     expect(el('chatStatus')).to_contain_text('未收到新截图',timeout=16500)
     assert len(launches())==1 and len(calls)==1
     print('PASS native policy revocation cancels capture, foreground delivery without relaunch, 12-second timeout never reuses an old image')
     page.close()
     settings=post('quick/get')['settings']
-    post('quick/set',dict(approved=True,settings=dict(settings,attach=False,provider='',model='',chord='r3')))
+    post('quick/set',dict(approved=True,settings=dict(settings,attach=False,provider='',model='')))
     wait(lambda:state()=='watching')
     press('0')
-    press('c04',1.7)
+    press('6',1.7)
     wait(lambda:len(launches())==2)
     assert len(launches())==2
     ticket=launches()[-1].split('-')[-1]
@@ -231,7 +237,7 @@ def simulated(browser,tmp,data):
     event=post('quick/claim',args)['event']
     assert event['code']==0 and 'data' not in event
     press('0')
-    print('PASS native text-only R3 shortcut without capture and single launch on sustained hold')
+    print('PASS native text-only L3 + R3 shortcut without capture and single launch on sustained hold')
 
 def main():
     with tempfile.TemporaryDirectory() as name, sync_playwright() as pw:
@@ -253,6 +259,9 @@ def main():
                 with running_host(tmp,data,cert) as lan:
                     exercise(browser,tmp,data,lan)
                 if Path('.build/host/src/quick.o').exists():
+                    # A PS5 that already saved v0.5.5 settings must still start.
+                    config=data/'quick-chat.json'
+                    config.write_text(json.dumps(dict(json.loads(config.read_text()),chord='square')))
                     instrument(tmp)
                     (tmp/'mounts/missing').touch()
                     with running_host(tmp,data,cert):

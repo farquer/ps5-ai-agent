@@ -242,7 +242,8 @@ def exercise(browser,tmp,data,lan):
     assert post('policy/get')['agentAccess']=='ask'
     print('PASS read without prompt, standby approval only on change, cancel does not call standby, no persistent grant')
     nav('models')
-    el('provider').select_option('Cursor')
+    # No configured API or active session is needed for local commands.
+    phone.evaluate("document.getElementById('provider').value='WorkBuddy'")
     nav('memory')
     before = len(calls)
     el('chatMessage').fill('普通对话')
@@ -253,7 +254,7 @@ def exercise(browser,tmp,data,lan):
     el('chatSend').click()
     expect(el('chatMessage')).to_have_value('')
     assert requests.count(lan+'/api/console/device/status')==count+1 and len(calls)==before
-    print('PASS offline version command stays available with a manual provider, chat remains disabled')
+    print('PASS offline version command stays available with an unavailable provider, chat remains disabled')
     phone.close()
     # Pin the fresh capture and two competing images to the same second.
     shot['policyRevision']=post('policy/get')['revision']

@@ -38,3 +38,36 @@ html[data-mode=light] #files .f-plus {color:#096240}
   #files .f-row button {padding:.65rem}
   #files .f-actions button {flex:1 1 100%}
 }
+#files .f-row .f-open {
+  flex:1 1 0;min-width:0;text-align:left;padding:.6rem;line-height:1.5;
+  border-color:transparent;background:transparent;font-size:1rem;
+}
+#files button.f-open:not(:disabled):hover,#files button.f-open:focus {
+  background:var(--bg);border-color:var(--line);color:var(--accent)
+}
+#files .f-open bdi {font-weight:600;overflow-wrap:anywhere}
+#files .f-row {padding:.32rem 0;flex-wrap:nowrap}
+#files .f-row .f-versions {padding:.5rem .75rem}
+#files #fList {max-height:55vh}
+#files #fBrowser h2 {flex:1 0 auto}
+#filename {font-weight:600;font-size:1.1rem;color:var(--accent)}
+#proposal {font-size:1rem;line-height:1.55;tab-size:2}
+#aiOptions {margin-top:1rem;border-top:1px solid var(--line);padding-top:.5rem}
+#aiOptions summary,#skillAdvanced summary {cursor:pointer;color:var(--accent);padding:.5rem 0}
+#fileDiff pre {background:var(--bg);padding:.75rem}
+@media(max-width:550px) {
+  #files .f-filters {grid-template-columns:minmax(0,1fr) 7.5rem;gap:.55rem}
+  #files .f-filters input,#files .f-filters select {padding:.65rem .4rem}
+  #files #fBrowser h2 {flex-basis:100%}
+  #files .f-bar button {flex:1}
+  #files #fBrowser .f-filters label {font-size:.9rem}
+  #files .f-row .f-open {padding-left:.15rem}
+  #files .f-row {gap:.35rem}
+  #files #review {width:100%}
+}
+#files .f-open .f-name {display:flex;flex-direction:column-reverse}
+#files .f-name small {font-size:.84rem;line-height:1.35}
+#files .f-name strong {overflow-wrap:anywhere}
+#leaveDraft {border-left:3px solid var(--accent);padding-left:.75rem}
+#leaveDraft p {margin-bottom:.2rem}
+#editor,#approval {scroll-margin-top:1rem}

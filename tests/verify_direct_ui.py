@@ -22,7 +22,7 @@ from playwright.sync_api import expect, sync_playwright
 import verify_native as native
 
 
-SAMPLE = "workspace/agent-sample.ini"
+SAMPLE = "workspace/preferences.ini"
 ORIGINAL = "title=Start\nlanguage=en\n"
 EDITED = "title=开始 {player}"
 
@@ -179,7 +179,10 @@ def exercise(browser, tmp, cert):
         print("PASS mobile GLM key-only save despite unavailable policy, retry without reload, model save, policy 403 and provider 404 distinguished")
         with phone(browser, origin) as page:
             check_saved_profile(page)
-            page.locator("#createSample").click()
+            sample.write_text(ORIGINAL)
+            page.locator("#browseFiles").click()
+            page.locator(".f-open").filter(has_text=SAMPLE).click()
+            page.locator("#aiOptions summary").click()
             expect(page.locator("#proposal")).to_have_value(ORIGINAL)
             page.locator("#instruction").fill("翻译标题")
             with page.expect_response("**/api/edit") as draft:
@@ -193,7 +196,7 @@ def exercise(browser, tmp, cert):
             page.locator("#allow").click()
             expect(page.locator("#notice")).to_contain_text("已回读")
             assert sample.read_bytes() == EDITED.encode()
-        print("PASS second unpaired browser reuses saved key, creates sample, generates and approves a verified edit")
+        print("PASS second unpaired browser reuses saved key, opens an existing console file, generates and approves a verified edit")
 
     with running_host(tmp, data, cert) as restarted:
         assert restarted == origin
@@ -207,8 +210,8 @@ def exercise(browser, tmp, cert):
         print("PASS GLM saved model and private key reused after restart on a fresh mobile browser")
         with phone(browser, restarted) as page:
             check_saved_profile(page)
-            page.locator("#consoleFiles").select_option(SAMPLE)
-            page.locator("#openConsole").click()
+            page.locator("#browseFiles").click()
+            page.locator(".f-open").filter(has_text=SAMPLE).click()
             expect(page.locator("#proposal")).to_have_value(EDITED)
             page.locator("#restore").click()
             expect(page.locator("#approvalTarget")).to_have_text(SAMPLE)

@@ -143,19 +143,13 @@ def browser_checks(report):
         page.set_default_timeout(7000)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda req: api_calls.append(req.url))
-        # Trigger the real callback on demand without waiting 15 s per sample.
-        page.add_init_script("""const schedule = window.setInterval;
-          window.setInterval = (fn, ms, ...args) => {
-            if (ms === 15000) window.sampleNow = fn;
-            return schedule.call(window, fn, ms, ...args);
-          };""")
         page.goto(native.ORIGIN)
         page.locator('nav [data-page="diagnostics"]').click()
         el = lambda name: page.locator("#" + name)
         expect(el("diagChecks")).to_contain_text("Desktop simulation")
         expect(el("diagStages")).to_contain_text("Local HTTP")
         expect(el("diagRetry")).to_be_hidden()
-        expect(el("diagTrends")).to_contain_text("Unavailable")
+        expect(el("diagTrends")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         with page.expect_download() as event:
             el("diagExport").click()
@@ -164,17 +158,9 @@ def browser_checks(report):
         assert json.loads(raw) == json.loads(el("diagJSON").text_content())
         assert "FORBIDDEN" not in raw and "lanIp" not in raw
         print("PASS mobile English diagnostics, unavailable sensors, desktop limits and sanitized JSON download")
-        page.route("**/api/console/health", lambda route: route.fulfill(json={
-            "cpuC": 51, "socC": 48, "uptimeSeconds": 3800, "networkState": "ipv4", "freeBytes": 1073741824}))
-        page.evaluate("window.sampleNow()")
-        for value in ("51 °C", "48 °C", "1 h 3 min", "Assigned", "1.00 GiB"):
-            expect(el("diagTrends")).to_contain_text(value)
-        expect(el("diagTrends").locator("canvas")).to_have_count(5)
+        expect(page.locator("#diagnostics canvas")).to_have_count(0)
         page.locator("nav button").first.click()
-        count = api_calls.count(native.ORIGIN + "/api/console/health")
-        page.evaluate("window.sampleNow()")
-        assert api_calls.count(native.ORIGIN + "/api/console/health") == count
-        print("PASS sampled temperature, free storage, uptime and IPv4 trends with polling paused off-page")
+        print("PASS diagnostics retain status and export without background chart sampling")
         simulated = dict(report, platform="PS5", shortcut="cached", canRetry=True)
         page.route("**/api/console/diag/report", lambda route: route.fulfill(json=simulated))
 

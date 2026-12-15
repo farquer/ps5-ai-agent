@@ -262,6 +262,8 @@ def browser_tests(exe, data):
             print("PASS Chromium consent, cancellation, disable, reset and active prompt contract")
 
             text = document("user-review", "<img src=x onerror=alert(1)>")
+            expect(el("skillDraft")).to_be_hidden()
+            el("skillAdvanced").locator("summary").click()
             el("skillFile").set_input_files(dict(name="SKILL.md", mimeType="text/markdown", buffer=text.encode()))
             expect(el("skillDraft")).to_have_value(text)
             el("skillPreview").click()

@@ -239,7 +239,7 @@ def exercise(tmp):
         assert all(item["path"]==target["path"] for item in post("audit")["entries"])
         assert post("read",target)["text"]=="now"
         assert post("versions",target)["versions"]
-        post("sample",{"approved":True},403)
+        post("sample",{"approved":True},404)
         for op in ("read","versions","version","write","restore"):
             post(op,other,403)
         post("restore",dict(pick(target,0),approved=True),403)
@@ -265,7 +265,7 @@ def exercise(tmp):
             switching.result(timeout=10)
         print("PASS switching local policies during inventory never mixes scopes")
         grant_once()
-        post("sample",{"approved":True},403)
+        post("sample",{"approved":True},404)
         post("restore",dict(pick(target,0),approved=True,revision="stale"),409)
         assert post("policy/get")["writable"]
         post("restore",dict(pick(target,0),approved=True))
@@ -278,10 +278,12 @@ def exercise(tmp):
         assert file.read_text() in ("A","B") and not post("policy/get")["writable"]
         setup_policy(readOnly=True)
         grant_once()
-        post("sample",{"approved":True})
+        post("sample",{"approved":True},404)
+        assert post("policy/get")["writable"]
+        post("write",dict(target,revision=post("read",target)["revision"],text="done",approved=True))
         assert not post("policy/get")["writable"]
         setup_policy()
-        print("PASS single-use approval survives failed writes, applies once across concurrent clients, restore and sample")
+        print("PASS single-use approval survives failed writes, applies once across concurrent clients, restore and ordinary edits")
         log = post("audit")["entries"]
         assert all(set(row)=={"operation","scope","path","timestamp","result"} for row in log)
         assert any(row["operation"]=="restore" and row["result"]==200 for row in log)

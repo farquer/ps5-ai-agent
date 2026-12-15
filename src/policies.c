@@ -293,7 +293,7 @@ cJSON *
 quick_load_settings(void) {
   const char *stage;
   return read_state("quick-chat.json",
-    "{\"enabled\":false,\"chord\":\"triangle\",\"position\":\"right\",\"opacity\":100,"
+    "{\"enabled\":false,\"position\":\"right\",\"opacity\":100,"
     "\"attach\":false,\"provider\":\"\",\"model\":\"\",\"revision\":0}", &stage);
 }
 

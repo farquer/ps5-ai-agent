@@ -39,13 +39,17 @@ static int browser(const char *url,void *arg) {
   fclose(file);
   return 0;
 }
-static int init(void *args) {return args!=NULL;}
+static int init(void *args) {return flag("user-init-failure") ? -2 : args!=NULL;}
 static int pad_init(void) {return 0;}
 static int user(int32_t *uid) {*uid=99;return 0;}
 static int pad_get(int32_t uid,uint32_t type,uint32_t i) {
+  if(flag("refused")) return (int32_t)0x80920008u;
   return (flag("borrow") || flag("stale")) && uid==23 && !type && !i ? 9 : -1;
 }
-static int pad_open(int32_t uid,int32_t type,int32_t i,const void *p) {return (uid==23 || uid==24) && !type && !i && !p && !flag("borrow") ? uid-16 : -1;}
+static int pad_open(int32_t uid,int32_t type,int32_t i,const void *p) {
+  if(flag("refused")) return (int32_t)0x809b0081u;
+  return (uid==23 || uid==24) && !type && !i && !p && !flag("borrow") ? uid-16 : -1;
+}
 static int pad_close(int32_t handle) {
   if(handle==9) abort();
   FILE *f=fixture("closed","a");
@@ -54,6 +58,7 @@ static int pad_close(int32_t handle) {
 }
 static void *module(const char *name,int flags) {
   FILE *missing=fixture("missing","r");
+  if(strstr(name,"libScePad") && flag("module-failure")) {if(missing) fclose(missing);return NULL;}
   if(missing) {fclose(missing);return NULL;}
   return (void *)name;
 }
@@ -64,7 +69,7 @@ static void *symbol(void *module,const char *name) {
   if(!strcmp(name,"scePadGetHandle")) return pad_get;
   if(!strcmp(name,"scePadInit")) return pad_init;
   if(!strcmp(name,"scePadOpen")) return pad_open;
-  if(!strcmp(name,"scePadReadState")) return pad_read;
+  if(!strcmp(name,"scePadReadState")) return flag("no-reader") ? NULL : pad_read;
   if(!strcmp(name,"scePadClose")) return pad_close;
   if(!strcmp(name,"sceSystemServiceLaunchWebBrowser")) return browser;
   return NULL;

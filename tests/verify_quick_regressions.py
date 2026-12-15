@@ -53,7 +53,7 @@ def sample(attach=True, flags=()):
 def hold(root):
     (root/'buttons').write_text('0')
     time.sleep(.16)
-    (root/'buttons').write_text('1c00')
+    (root/'buttons').write_text('6')
     time.sleep(1.03)
     (root/'buttons').write_text('0')
 

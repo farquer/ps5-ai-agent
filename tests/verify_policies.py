@@ -68,10 +68,10 @@ def exercise(data):
         assert one['revision'] == 1 and not one['writable']
         assert [f['path'] for f in post('inventory', origin=lan)['files']] == [target['path']]
         post('read', dict(target,path='档案2/测试.txt'),403,lan)
-        post('sample', {'approved':True},403,lan)
+        post('sample', {'approved':True},404,lan)
         for action in ['edit','models']:
             post('/api/'+action,dict(provider='Claude',instruction='hi',mode='chat',model='test'),403,lan)
-        print('PASS UTF-8 directory boundary, excluded sibling, sample creation and provider policy on real LAN')
+        print('PASS UTF-8 directory boundary, excluded sibling, removed endpoint and provider policy on real LAN')
         grant = dict(approved=True, revision=1)
         active = post('policy/grant',grant)
         assert active['writable'] and 0 < active['grantSeconds'] <= 1800
@@ -131,7 +131,7 @@ def exercise(data):
             post('policy/get',code=503)
             for action in ['edit','models']:
                 post('/api/'+action,dict(provider='Zhipu GLM'),code=503)
-            post('sample',{'approved':True},403)
+            post('sample',{'approved':True},404)
         for name in ['memory.json','policy.json']:
             (root/name).unlink()
     print('PASS unsafe links, public modes and corrupt state cannot enable writes or expose shared memory')

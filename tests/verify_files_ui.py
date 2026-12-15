@@ -48,6 +48,11 @@ def exercise(page, data, app):
     expect(el("profileStatus")).to_have_text("Key saved on server")
     files.click()
     expect(row("current.log")).to_contain_text("Read only")
+    expect(row("data.bin").locator("button")).to_be_disabled()
+    expect(el("fMode")).to_have_count(0)
+    expect(el("fAnalysis")).to_be_hidden()
+    expect(page.locator("#fList input")).to_have_count(0)
+    el("fMulti").click()
     expect(row("data.bin").locator("input")).to_be_disabled()
     el("fSearch").fill("SUB/")
     expect(page.locator(".f-row")).to_have_count(2)
@@ -58,11 +63,7 @@ def exercise(page, data, app):
     expect(row("Example/game.cfg")).to_be_visible()
     el("fScope").select_option("read")
     choose("current.log")
-    el("fMode").select_option("edit")
     el("fInstruction").fill("Check for errors")
-    expect(el("fPrepare")).to_be_disabled()
-    expect(el("fRestriction")).to_contain_text("read-only")
-    el("fMode").select_option("analyze")
     el("fPrepare").click()
     expect(el("fSend")).to_be_visible()
     expect(el("fSession")).to_contain_text("Claude / fixture-model")
@@ -78,54 +79,61 @@ def exercise(page, data, app):
     print("PASS nested path filtering, app scope, explicit combined read-only analysis, paths withheld")
 
     el("fScope").select_option("all")
-    el("fClear").click()
-    choose("strings.ini")
-    choose("labels.txt")
-    el("fMode").select_option("edit")
-    el("fInstruction").fill("Translate the title")
-    el("fPrepare").click()
-    expect(el("fSend")).to_be_visible()
+    el("fMulti").click()
+    expect(page.locator("#fList input")).to_have_count(0)
+    el("fSearch").fill("strings")
+    row("strings.ini").locator(".f-open").click()
+    expect(el("proposal")).to_have_value("title=Start\n")
+    expect(el("fBrowser")).to_be_hidden()
     assert len(native.calls) == 1
-    el("fSend").click()
-    a, b = card("strings.ini"), card("labels.txt")
-    expect(a.locator(".f-diff")).to_contain_text("title=开始")
-    expect(b.locator(".f-diff")).to_contain_text("title=开始")
-    assert len(native.calls) == 3 and not writes
-    assert [json.loads(call[3]["messages"][-1]["content"])["document"]
-            for call in native.calls[1:]] == [original.decode(), unchanged.decode()]
-    b.locator(".f-reject").click()
-    expect(b.locator(".f-state")).to_contain_text("Rejected")
-    a.locator(".f-draft").fill("title=改动\n")
-    expect(a.locator(".f-approve")).to_have_count(0)
-    a.locator(".f-preview").click()
-    expect(a.locator(".f-diff")).to_contain_text("title=改动")
+    page.locator("#aiOptions summary").click()
+    el("instruction").fill("Translate the title")
+    el("generate").click()
+    expect(el("fileDiff")).to_contain_text("title=开始")
+    assert len(native.calls) == 2 and not writes
+    assert json.loads(native.calls[-1][3]["messages"][-1]["content"])["document"] == original.decode()
+    el("proposal").fill("title=改动\n")
+    expect(el("approval")).to_be_hidden()
+    el("review").click()
+    expect(el("fileDiff")).to_contain_text("title=改动")
     assert first.read_bytes() == original and not writes
-    a.locator(".f-approve").click()
-    expect(a.locator(".f-state")).to_contain_text("Written and verified")
+    el("allow").click()
+    expect(el("notice")).to_contain_text("verified")
     assert first.read_bytes() == "title=改动\r\n".encode() and second.read_bytes() == unchanged
     assert len(writes) == 1 and writes[0]["approved"] and writes[0]["path"] == "sub/strings.ini"
-    el("fClose").click()
-    print("PASS per-file generation, rejection, edited draft invalidates approval, one approved CRLF write")
+    el("backToFiles").click()
+    expect(el("fSearch")).to_have_value("strings")
+    expect(row("strings.ini").locator(".f-open")).to_be_focused()
+    print("PASS one tap opens only the matching document, single draft, changed text invalidates approval, verified CRLF write")
 
-    el("fClear").click()
-    choose("strings.ini")
-    choose("labels.txt")
-    el("fMode").select_option("local")
-    el("fPrepare").click()
-    for target in (a, b):
-        target.locator(".f-draft").fill("reviewed")
-        target.locator(".f-preview").click()
+    el("fSearch").fill("")
+    row("labels.txt").locator(".f-open").click()
+    el("proposal").fill("draft")
+    el("review").click()
     second.write_text("external change")
-    b.locator(".f-approve").click()
-    expect(b.locator(".f-state")).to_contain_text("changed")
-    assert second.read_text() == "external change" and len(writes) == 1
-    a.locator(".f-approve").click()
-    expect(a.locator(".f-state")).to_contain_text("Written and verified")
-    assert first.read_text() == "reviewed" and len(writes) == 2
-    assert len(native.calls) == 3
-    el("fClose").click()
-    print("PASS stale file rejected before write request, independent local edit succeeds without AI")
-
+    el("allow").click()
+    expect(el("notice")).to_contain_text("Reopen")
+    assert second.read_text() == "external change"
+    expect(el("proposal")).to_have_value("draft")
+    expect(el("review")).to_be_hidden()
+    el("checkLatest").click()
+    expect(el("before")).to_have_text("external change")
+    expect(el("after")).to_have_text("draft")
+    assert len(writes) == 2
+    el("allow").click()
+    expect(el("notice")).to_contain_text("verified")
+    assert second.read_text() == "draft" and writes[1]["revision"] != writes[2]["revision"]
+    el("backToFiles").click()
+    row("strings.ini").locator(".f-open").click()
+    el("proposal").fill("reviewed")
+    el("review").click()
+    el("allow").click()
+    expect(el("notice")).to_contain_text("verified")
+    assert first.read_text() == "reviewed" and len(writes) == 4
+    assert len(native.calls) == 2
+    el("backToFiles").click()
+    print("PASS concurrent edits rejected by the server, independent manual editing needs no model")
+    a = card("strings.ini")
     row("strings.ini").locator(".f-versions").click()
     expect(el("fVersion").locator("option")).to_have_count(2)
     el("fVersion").select_option(index=1)
@@ -139,7 +147,7 @@ def exercise(page, data, app):
     a.locator(".f-approve").click()
     expect(a.locator(".f-state")).to_contain_text("Restored and verified")
     assert first.read_bytes() == original
-    assert len(writes) == 3 and writes[-1]["approved"] and writes[-1]["backupRevision"] and "text" not in writes[-1]
+    assert len(writes) == 5 and writes[-1]["approved"] and writes[-1]["backupRevision"] and "text" not in writes[-1]
     el("fClose").click()
     el("fAudit").click()
     expect(el("fLog")).to_contain_text("workspace/sub/strings.ini")
@@ -147,21 +155,40 @@ def exercise(page, data, app):
     assert "title=Start" not in el("fLog").inner_text() and native.KEY not in el("fLog").inner_text()
     print("PASS older version restore, changing version cancels approval, activity without document contents")
 
-    el("fClear").click()
-    choose("Example/game.cfg")
-    el("fPrepare").click()
-    editor = card("Example/game.cfg")
-    editor.locator(".f-draft").fill("language=zh")
-    editor.locator(".f-preview").click()
+    row("Example/game.cfg").locator(".f-open").click()
+    el("proposal").fill("language=zh")
+    el("review").click()
     page.get_by_role("button", name="Settings", exact=True).click()
     el("lang").select_option("zh")
     files.click()
-    expect(editor.locator(".f-approve")).to_contain_text("允许一次")
-    expect(editor.locator(".f-draft")).to_have_value("language=zh")
+    expect(el("allow")).to_contain_text("允许一次")
+    expect(el("proposal")).to_have_value("language=zh")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    editor.locator(".f-reject").click()
-    assert app.read_text() == "language=en" and len(writes) == 3 and not errors, errors
+    el("deny").click()
+    assert app.read_text() == "language=en" and len(writes) == 5 and not errors, errors
     print("PASS granted app file, Chinese labels, preserved preview during language change, mobile layout")
+    el("backToFiles").click()
+    el("discardDraft").click()
+    for i in range(7):
+        (data / f"workspace/folder-{i}").mkdir()
+        (data / f"workspace/folder-{i}/same.ini").write_text(str(i))
+    el("fRefresh").click()
+    el("fSearch").fill("same.ini")
+    expect(page.locator(".f-row")).to_have_count(7)
+    row("folder-5/").locator(".f-open").click()
+    expect(el("proposal")).to_have_value("5")
+    el("backToFiles").click()
+    expect(row("folder-5/").locator(".f-open")).to_be_focused()
+    el("fMulti").click()
+    for i in range(6):
+        choose(f"folder-{i}/")
+    expect(row("folder-6/").locator("input")).to_be_disabled()
+    row("folder-4/").locator("input").uncheck()
+    expect(row("folder-6/").locator("input")).to_be_enabled()
+    el("fMulti").click()
+    expect(page.locator("#fList input")).to_have_count(0)
+    assert not errors and len(writes) == 5 and len(native.calls) == 2
+    print("PASS seven identical basenames in separate folders, focus restored and six-file read-only limit")
 
 
 if __name__ == "__main__":

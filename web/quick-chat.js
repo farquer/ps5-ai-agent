@@ -8,12 +8,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
   add(panel,'p','','助手页面按 Ctrl + Shift + 空格打开，Esc 或 ○ 关闭。游戏中能否响应手柄并打开系统浏览器，取决于主机。','In the assistant, press Ctrl + Shift + Space to open and Esc or ○ to close. Controller access and browser launch during games depend on the console.');
   const controls = add(panel,'div','quickControls');
   const enabled = field(controls,'input','quickEnabled','启用手柄快捷键','Enable controller shortcut');
-  const chord = select(controls,'quickChord','同时长按 0.7 秒','Hold together for 0.7 s',
-    [['triangle','L1 + R1 + △','L1 + R1 + △'],['square','L1 + R1 + □','L1 + R1 + □'],['r3','L1 + R1 + R3','L1 + R1 + R3']]);
-  const position = select(controls,'quickPosition','聊天窗口位置','Window position',
-    [['right','靠右','Right'],['center','居中','Center'],['left','靠左','Left']]);
-  const opacity = select(controls,'quickOpacity','不透明度','Opacity',
-    ['100','90','80'].map(n=>[n,n+'%',n+'%']));
+  add(controls,'p','quickBinding','同时按住 L3 + R3（按下两个摇杆）350 毫秒打开，松开后再次长按关闭。','Hold L3 + R3 (press both sticks) for 350 ms to open. Release and hold again to close.');
   const attach = field(controls,'input','quickAttach','唤起时等待新截图，使用当前已保存的视觉模型','Wait for a new screenshot and use the current saved vision model');
   add(controls,'p','','手柄触发后，按提示在 12 秒内长按 Create。核对预览，点击「发送截图」才会上传。','When prompted by the controller shortcut, hold Create within 12 s. Review the preview and click Send image to upload.');
   const saveButton = add(controls,'button','quickSave','保存快捷设置','Save shortcut');
@@ -27,6 +22,29 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
   const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
   let settings, mode='', dirty=false, saving=false, reading=false, opening=false, polling=false;
   let originFocus, scroll, instance=0, initialTicket='', lastError='';
+  let reason='', detail='', pagePad=false;
+  function nativeStatus(data) {
+    mode=data.status;
+    reason=data.reason || '';
+    detail=data.detail || '';
+  }
+  function unavailable() {
+    const causes={
+      worker:tr('监听线程未启动','Controller worker failed to start'),
+      listener:tr('本机服务尚未就绪','Local service is not ready'),
+      'user-service':tr('前台用户服务不可用','Foreground user service unavailable'),
+      user:tr('无法确认前台用户','Cannot verify the foreground user'),
+      'pad-module':tr('无法加载手柄模块','Cannot load the controller module'),
+      'pad-symbol':tr('手柄接口缺失','Controller function missing'),
+      'pad-open':tr('后台服务未获得手柄句柄','Background service could not acquire a controller handle'),
+      'pad-read':tr('后台服务读取手柄失败','Background controller read failed'),
+      disconnected:tr('手柄接口报告未连接','Controller API reports disconnected')
+    };
+    const scope=pagePad ? tr('手柄组合键仅限当前页面','Controller shortcut on this page only') :
+      tr('页面未检测到标准手柄，可点「打开快捷对话」','No standard gamepad detected on this page. Select Open quick chat.');
+    return [!dirty && !saving && tr('设置已保存','Settings saved'),
+      causes[reason] || tr('后台监听不可用','Background listener unavailable'),detail,scope].filter(Boolean).join(' · ');
+  }
   function display() {
     panel.hidden = !native();
     entry.hidden=!native() || !local() || !!quickOrigin || page==='memory';
@@ -37,7 +55,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
       inactive:tr('手柄快捷键已关闭','Controller shortcut off'),
       starting:tr('正在连接手柄…','Connecting controller…'),
       watching:tr('正在监听手柄','Listening for controller input'),
-      unavailable:tr('主机手柄不可用，可在助手内使用键盘','Console controller unavailable. Use the keyboard in the assistant.'),
+      unavailable:unavailable(),
       paused:tr('已暂停，请检查 AI 权限','Paused. Check AI permissions.'),
       browser:tr('仅限当前页面','Active page only')
     };
@@ -46,17 +64,14 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
   }
   function apply(data) {
     settings=data.settings;
-    mode=data.status;
+    nativeStatus(data);
     if (!dirty) {
       enabled.checked=settings.enabled;
       attach.checked=settings.attach;
-      chord.value=settings.chord;
-      position.value=settings.position;
-      opacity.value=String(settings.opacity);
     }
     display();
   }
-  controls.onchange=()=>{dirty=true;};
+  controls.onchange=()=>{dirty=true; display();};
   saveButton.onclick=async()=>{
     if (!local() || !settings || saving) return;
     const use=attach.checked;
@@ -69,7 +84,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
     display();
     try {
       const result=await consoleRequest('quick/set',{approved:true,settings:{
-        enabled:enabled.checked,chord:chord.value,position:position.value,opacity:Number(opacity.value),
+        enabled:enabled.checked,position:settings.position,opacity:settings.opacity,
         attach:use,provider:use ? $('provider').value : '',model:use ? savedModel : '',revision:settings.revision}});
       dirty=false;
       apply(result);
@@ -97,7 +112,9 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
     if (!quickOrigin) return;
     const origin=quickOrigin;
     quickOrigin='';
+    owner='';
     instance++;
+    reportView();
     discard();
     close.hidden=shade.hidden=true;
     box.removeAttribute('role');
@@ -122,6 +139,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
     originFocus=document.activeElement;
     scroll=window.scrollY;
     quickOrigin=page;
+    reportView();
     page='memory';
     if (!$('memoryPanel').hidden) $('memoryToggle').click();
     close.hidden=shade.hidden=false;
@@ -150,7 +168,7 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
           if (dirty) {
             lastError=tr('设置已改变，请刷新页面。','Settings changed. Reload the page.');
             display();
-          } else apply({settings:pref,status:mode});
+          } else apply({settings:pref,status:mode,reason,detail});
         }
         if (pref.attach && !textOnly && !$('key').value && $('provider').value===pref.provider && !configured) {
           for (let n=0;n<80 && !configured && current() && !$('key').value;n++) await sleep(50);
@@ -222,13 +240,29 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
     initialTicket=match[1];
     try { history.replaceState(null,'',location.pathname+location.search); } catch(e) {}
   }
+  // Only the focused local page can consume a native toggle. Never interpret
+  // closing the panel as consent to a pending operation.
+  async function heartbeat() {
+    const id=instance;
+    const data=await consoleRequest('quick/active',{shown:!!quickOrigin});
+    if (data.close && id===instance && quickOrigin && !document.hidden && document.hasFocus()) quit();
+    return data;
+  }
+  function reportView() {
+    if (local() && settings && settings.enabled && document.hasFocus() && !document.hidden)
+      heartbeat().catch(()=>{});
+  }
   async function active() {
     if (!local() || !settings || !settings.enabled || !agentEnabled() || document.hidden ||
         (!initialTicket && !document.hasFocus()) || polling || opening) return;
     polling=true;
+    const revision=settings.revision;
     try {
-      const data=await consoleRequest('quick/active');
-      if (data.status && mode!==data.status) { mode=data.status; display(); }
+      const data=await heartbeat();
+      if (data.status && !saving && revision===settings.revision && (mode!==data.status || reason!==(data.reason || '') || detail!==(data.detail || ''))) {
+        nativeStatus(data);
+        display();
+      }
       const ticket=data.ticket || initialTicket;
       initialTicket='';
       if (ticket) await open(ticket,data.textOnly,data.settings);
@@ -252,27 +286,39 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
 
   // Foreground fallback for standard browser gamepads. Never compete with the native reader.
   const pads=new Map();
-  let deciding=false;
-  async function gamepadOpen(id,pad) {
-    if (deciding || quickOrigin || opening) return;
+  let deciding=false, owner='';
+  async function gamepadToggle(id,pad) {
+    if (deciding || opening || (quickOrigin && owner && owner!==id)) return;
+    const before=instance;
+    async function toggle() {
+      if (before!==instance || pads.get(id)!==pad) return;
+      if (quickOrigin) return quit();
+      await open();
+      if (quickOrigin && instance===before+1) owner=id;
+    }
     deciding=true;
     try {
-      if (mode==='browser') return await open();
+      if (mode==='browser') return await toggle();
       // Let the native worker finish sampling first. A listening controller
       // can be idle while a second pad is visible to the browser alone.
       for (let i=0;i<3;i++) {
         if (i) await sleep(120);
-        if (pads.get(id)!==pad || quickOrigin || opening) return;
-        const data=await consoleRequest('quick/active');
-        if (pads.get(id)!==pad || quickOrigin || opening) return;
+        if (pads.get(id)!==pad || before!==instance || opening) return;
+        const data=await heartbeat();
+        if (pads.get(id)!==pad || before!==instance || opening) return;
         if (data.ticket) return await open(data.ticket,data.textOnly,data.settings);
         if (data.nativeChord) return;
-        if (data.status==='unavailable' || i===2) return await open();
+        if (data.status==='unavailable' || i===2) return await toggle();
       }
     } catch(e) { /* Don't start another capture when the handoff is unknown. */ }
     finally { deciding=false; }
   }
-  function reset() { pads.clear(); }
+  function seenPagePad(value) {
+    if (pagePad===value) return;
+    pagePad=value;
+    if (mode==='unavailable') display();
+  }
+  function reset() { pads.clear(); owner=''; seenPagePad(false); }
   for (const name of ['blur','gamepaddisconnected']) window.addEventListener(name,reset);
   for (const name of ['visibilitychange','agent-permissions']) document.addEventListener(name,reset);
   setInterval(()=>{
@@ -282,26 +328,32 @@ window.installQuickChat = function({tr,native,add,field,select,status,bar,messag
     try { list=Array.from(navigator.getGamepads()); }
     catch(e) { return reset(); }
     const now=performance.now(), seen=new Set();
-    const buttons=[4,5,{triangle:3,square:2,r3:11}[settings.chord]];
     for (const pad of list) {
       if (!pad || !pad.connected || pad.mapping!=='standard') continue;
       const id=pad.index+'-'+pad.id+'-'+settings.revision;
       seen.add(id);
       let h=pads.get(id);
       if (!h || now<h.last || now-h.last>350) {
-        h={released:false,since:0,circle:false};
+        h={released:false,latched:false,since:0,circle:false};
         pads.set(id,h);
       }
       h.last=now;
       const down=i=>pad.buttons[i] && pad.buttons[i].pressed;
-      if (quickOrigin && down(1) && !h.circle && h.released) quit();
+      // Standard Gamepad indices 10 and 11 are the two stick clicks.
+      const left=down(10), right=down(11);
+      if (quickOrigin && (!owner || owner===id) && down(1) && !h.circle && h.released && !h.latched) quit();
       h.circle=down(1);
-      if (!buttons.some(down) && !h.circle) h.released=true;
-      if (!h.released || quickOrigin || !buttons.every(down) ||
-          pad.buttons.some((b,i)=>b && b.pressed && !buttons.includes(i))) h.since=0;
-      else if (!h.since) h.since=now;
-      else if (now-h.since>=700) { h.released=false; h.since=0; gamepadOpen(id,h); }
+      if (!left && !right && !h.circle) h.released=true;
+      if (!left || !right) { h.since=0; h.latched=false; }
+      else if (h.released && !h.latched) {
+        if (!h.since) h.since=now;
+        else if (now-h.since>=350) { h.latched=true; h.since=0; gamepadToggle(id,h); }
+      }
     }
-    for (const id of pads.keys()) if (!seen.has(id)) pads.delete(id);
+    for (const id of pads.keys()) if (!seen.has(id)) {
+      pads.delete(id);
+      if (id===owner) owner='';
+    }
+    seenPagePad(seen.size>0);
   },60);
 };

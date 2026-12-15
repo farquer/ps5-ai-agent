@@ -52,16 +52,19 @@ def exercise(browser,data):
         expect(el("device")).to_contain_text((ROOT/"VERSION").read_text().strip())
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         expect(el("readings")).to_contain_text("风扇占空比")
-        expect(el("createSample")).to_be_visible()
-        el("createSample").press("Enter")
-        sample = data/"workspace/agent-sample.ini"
+        expect(el("createSample")).to_have_count(0)
+        el("browseFiles").press("Enter")
+        expect(el("fMessage")).to_contain_text("/data/ps5-ai-agent/workspace/")
+        sample = data/"workspace/系统配置.ini"
+        original = b"title=Start\nlanguage=en\n"
+        sample.write_bytes(original)
+        el("fRefresh").press("Enter")
+        page.locator(".f-open").press("Enter")
         expect(el("filename")).to_have_text(sample.name)
-        original=sample.read_bytes()
-        assert original==b"title=Start\nlanguage=en\n"
-        expect(el("createSample")).to_be_hidden()
         expect(el("restore")).to_be_hidden()
-        expect(el("consoleFiles")).to_have_value("workspace/agent-sample.ini")
-        print("PASS empty workspace, offline 1080p keyboard navigation and first-run sample without a provider or certificates")
+        expect(el("aiOptions").locator("summary")).to_be_visible()
+        el("aiOptions").locator("summary").click()
+        print("PASS empty workspace guidance, offline 1080p opening by name without model or file picker")
         el("proposal").fill("title=测试\nlanguage=zh\n")
         el("skill").select_option("ps5-file-review")
         expect(el("proposal")).to_have_value(original.decode())
@@ -84,7 +87,8 @@ def exercise(browser,data):
     try:
         page.reload()
         el("refreshTools").click()
-        el("openConsole").click()
+        el("browseFiles").click()
+        page.locator(".f-open").click()
         expect(el("createSample")).to_be_hidden()
         expect(el("restore")).to_be_visible()
         el("restore").press("Enter")

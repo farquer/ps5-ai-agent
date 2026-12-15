@@ -99,7 +99,7 @@ class Browser:
         self.until("document.getElementById('consoleTools') && !document.getElementById('consoleTools').hidden")
         self.until("window.AgentPolicy && AgentPolicy.canRead('workspace','test.ini')")
         assert self.js("document.documentElement.classList.contains('ps5-browser')") == playstation_ua
-        assert self.js("document.getElementById('browserImport').hidden") == playstation_ua
+        assert self.js("!document.querySelector('#browserImport:not([hidden])')")
         assert self.js("[innerWidth,innerHeight]") == [width,height]
         assert self.js("navigator.language").lower() == language.lower()
         assert self.js("matchMedia('(prefers-color-scheme: dark)').matches") == dark
@@ -195,8 +195,10 @@ def desktop(filename):
     view.js("document.querySelector('nav button[data-page=assistant]').click()")
     # The initial scan disables refresh until both requests have finished.
     view.until("!document.getElementById('snapshot').hidden && !document.getElementById('refreshTools').disabled")
-    view.until(f"document.getElementById('consoleFiles').value === 'workspace/{FILE}'")
-    view.enter("openConsole")
+    view.enter("browseFiles")
+    view.until(f"document.getElementById('fList').textContent.includes('{FILE}')")
+    view.js("document.querySelector('button.f-open').focus()")
+    view.key(Gdk.KEY_Return)
     view.until("document.getElementById('proposal').value === '语言=简体中文\\n'")
     view.js("document.getElementById('proposal').value='语言=中文\\n'")
     view.enter("review")
@@ -242,8 +244,10 @@ def playstation_layout(filename):
     view.js("document.querySelector('nav button[data-page=assistant]').click()")
     # The initial scan disables refresh until both requests have finished.
     view.until("!document.getElementById('snapshot').hidden && !document.getElementById('refreshTools').disabled")
-    view.until(f"document.getElementById('consoleFiles').value === 'workspace/{FILE}'")
-    view.enter("openConsole")
+    view.enter("browseFiles")
+    view.until(f"document.getElementById('fList').textContent.includes('{FILE}')")
+    view.js("document.querySelector('button.f-open').focus()")
+    view.key(Gdk.KEY_Return)
     view.until("document.getElementById('proposal').value === '语言=简体中文\\n'")
     view.js("""(() => {
         const editor = document.getElementById('proposal');

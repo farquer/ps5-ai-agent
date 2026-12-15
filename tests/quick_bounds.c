@@ -42,25 +42,30 @@ static void *claim(void *result) {
   return NULL;
 }
 int main(void) {
-  const unsigned key=0x1c00;
+  const unsigned key=0x6; /* L3 + R3 */
   struct hold h={0};
   assert(!pressed(&h,0,key,900));
-  assert(!pressed(&h,key,key,1000));
-  assert(!pressed(&h,key,key,1350));
-  assert(!pressed(&h,key,key,1699));
-  assert(pressed(&h,key,key,1700));
-  assert(!pressed(&h,key,key,1950));
-  assert(!pressed(&h,0x400,key,2050));
-  for(int t=2100;t<=2900;t+=100) assert(!pressed(&h,key,key,t));
-  assert(!pressed(&h,0,key,3000));
-  assert(!pressed(&h,key,key,3100));
-  assert(!pressed(&h,key,key,3451));
-  for(int t=3500;t<=4400;t+=100) assert(!pressed(&h,key,key,t));
+  assert(!pressed(&h,0x1c00,key,1000));
+  assert(!pressed(&h,0x1c00,key,1250));
+  assert(!pressed(&h,0x1c00,key,1450));
+  assert(!pressed(&h,2,key,1500));
+  assert(!pressed(&h,4,key,1600));
+  assert(!pressed(&h,key,key,1700));
+  assert(!pressed(&h,key,key,2049));
+  assert(pressed(&h,key|0x400,key,2050));
+  for(int t=2100;t<=2800;t+=100) assert(!pressed(&h,key,key,t));
+  assert(!pressed(&h,2,key,2900));
+  assert(!pressed(&h,key,key,2950));
+  assert(pressed(&h,key,key,3300));
+  assert(!pressed(&h,0,key,3400));
+  assert(!pressed(&h,key,key,3500));
+  assert(!pressed(&h,key,key,3851));
+  for(int t=3900;t<=4400;t+=100) assert(!pressed(&h,key,key,t));
   assert(!pressed(&h,0,key,4500));
   assert(!pressed(&h,key,key,4550));
   assert(!pressed(&h,key,key,4350));
   assert(!h.released);
-  puts("PASS native triangle 699/700 ms boundary, partial release, 351 ms sampling gap and clock rollback");
+  puts("PASS native L3 + R3 349/350 ms boundary, latch, partial release, extra button, sampling gap and clock rollback");
   prefs=cJSON_Parse("{\"enabled\":true,\"attach\":false}");
   queue();
   front_user=read_user;

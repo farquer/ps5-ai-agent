@@ -227,20 +227,9 @@ def console_checks(tmp, data):
     usage = os.statvfs(root)
     check("available bytes from workspace mount", True,
           abs(initial["availableBytes"] - usage.f_bavail*usage.f_frsize) < 16*1024*1024)
-    sample = root/"agent-sample.ini"
-    check("local first-run file requires explicit approval", (403,False),
-          (request("sample")[0],sample.exists()))
-    check("test file cannot accept client paths",400,request("sample",dict(approved=True,path="other.ini"))[0])
-    result, demo = request("sample", dict(approved=True))
-    check("create fixed sample, verify contents and revision", (200,"agent-sample.ini","title=Start\nlanguage=en\n",True),
-          (result,demo["path"],demo["text"],hashlib.sha256(sample.read_bytes()).hexdigest()==demo["revision"]))
-    sample.write_text("original")
-    check("existing sample never overwritten",(409,"original"),(request("sample",dict(approved=True))[0],sample.read_text()))
-    sample.unlink()
-    sample.symlink_to(root/"missing")
-    check("sample refuses existing symlink", (409,False),
-          (request("sample",dict(approved=True))[0],(root/"missing").exists()))
-    sample.unlink()
+    for body in ({}, dict(approved=True), dict(approved=True, path="other.ini")):
+        check("removed sample endpoint never creates files", (404, []),
+              (request("sample",body)[0],list(root.iterdir())))
     sub = root/"games"
     sub.mkdir()
     file = sub/"配置.ini"
@@ -469,6 +458,7 @@ def run(tmp, data, cert):
         check("static " + name, (200, True), (res.status, res.getheader("Content-Type", "").startswith(mime)))
         conn.close()
     check("index.html redirect", (301, "./"), api("/index.html", method="GET", body="")[::2])
+    check("desktop file picker absent from native resources",404,api("/desktop.js",method="GET",body="")[0])
     check("missing asset", 404, api("/nope.js", method="GET", body="")[0])
     check("embedded skill not served", 404, api("/skills/ps5-app-localization/SKILL.md", method="GET", body="")[0])
     check("CA bundle not served", 404, api("/cacert.pem", method="GET", body="")[0])

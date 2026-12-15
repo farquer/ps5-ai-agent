@@ -54,7 +54,6 @@ def exercise(browser, lan, data):
     local = open_page(native.ORIGIN)
     el = lambda id: local.locator("#"+id)
     nav = lambda id: local.locator('[data-page="'+id+'"]')
-    expect(el("consoleHint")).to_contain_text("主机目录")
     expect(el("browserImport")).to_be_hidden()
     expect(el("file")).to_be_hidden()
     expect(nav("assistant")).to_be_focused()
@@ -73,9 +72,19 @@ def exercise(browser, lan, data):
 
     nav("assistant").click()
     expect(el("readings")).to_contain_text("风扇占空比")
-    el("createSample").click()
-    expect(el("filename")).to_have_text("agent-sample.ini")
-    path = data / "workspace/agent-sample.ini"
+    path = data / "workspace/preferences.ini"
+    path.write_text("lang=en")
+    (path.parent/"a.ini").write_text("untouched")
+    (path.parent/"disabled.bin").write_bytes(b"abc")
+    el("browseFiles").click()
+    first = local.locator(".f-open").filter(has_text="a.ini")
+    first.press("ArrowDown")
+    expect(local.locator(".f-open").filter(has_text=path.name)).to_be_focused()
+    local.keyboard.press("ArrowUp")
+    expect(first).to_be_focused()
+    local.keyboard.press("ArrowDown")
+    local.keyboard.press("Enter")
+    expect(el("filename")).to_have_text(path.name)
     original = path.read_bytes()
     el("proposal").fill("title=中文文本")
     el("proposal").press("ArrowLeft")
@@ -93,18 +102,15 @@ def exercise(browser, lan, data):
     local.wait_for_function("!writing")
     assert path.read_text() == "title=中文文本"
     nav("models").click()
-    el("provider").select_option("Cursor")
-    nav("assistant").click()
-    el("generate").click()
-    expect(el("manualText")).to_be_visible()
-    assert "中文文本" in el("manualText").input_value()
-    expect(el("copyText")).to_be_hidden()
+    expect(el("provider").locator('option[value="Cursor"]')).to_have_count(0)
+    expect(el("manualText")).to_have_count(0)
     assert not calls
-    print("PASS editable console file name, native cursor keys, Escape rejects a write, explicit approval persists, manual handoff without clipboard")
-
+    print("PASS direct editing, native cursor keys, Escape rejects a write, explicit approval persists")
     nav("skills").click()
     expect(el("skillFile")).to_be_hidden()
     expect(local.locator('label[for="skillFile"]')).to_be_hidden()
+    expect(el("skillNew")).to_be_hidden()
+    el("skillAdvanced").locator("summary").click()
     el("skillNew").click()
     expect(el("skillDraft")).to_be_focused()
     el("skillDraft").fill("---\nname: user-menu\ndescription: Console text\n---\nCheck menu labels.\n")
@@ -157,11 +163,12 @@ def exercise(browser, lan, data):
     print("PASS PlayStation user agent on LAN never grants loopback-only permissions")
 
     phone = open_page(lan, False)
-    expect(phone.locator("#consoleHint")).to_be_hidden()
-    expect(phone.locator("#browserImport")).to_be_visible()
-    phone.locator("#file").set_input_files(dict(name="hello.txt",mimeType="text/plain",buffer=b"hello"))
-    expect(phone.locator("#proposal")).to_have_value("hello")
+    expect(phone.locator("#browserImport")).to_be_hidden()
+    phone.locator("#browseFiles").click()
+    phone.locator(".f-open").filter(has_text=path.name).click()
+    expect(phone.locator("#proposal")).to_have_value("title=中文文本")
     phone.locator('[data-page="skills"]').click()
+    phone.locator("#skillAdvanced summary").click()
     expect(phone.locator('label[for="skillFile"]')).to_be_visible()
     phone.locator('[data-page="updates"]').click()
     expect(phone.locator("#updates button:visible")).to_have_count(2)
@@ -175,7 +182,7 @@ def exercise(browser, lan, data):
     assert json.loads(download.value.path().read_text())["local"] == "ready"
     phone.close()
     assert not errors, errors
-    print("PASS ordinary LAN client retains browser file import, skill file picker, verified new release download and diagnostic JSON download")
+    print("PASS ordinary LAN client uses PS5 files directly, collapsed skill import, verified new release download and diagnostic JSON download")
 
 
 def main():

@@ -129,12 +129,17 @@ def exercise(browser, data, lan):
     post('skills/apply',dict(preview,approved=True))
     pc.evaluate('AgentSkills.refresh()')
     nav('assistant')
-    el('file').set_input_files({'name':'配置.txt','mimeType':'text/plain','buffer':b'title=Play'})
+    target = data/'workspace/配置.txt'
+    target.write_text('title=Play')
+    el('browseFiles').click()
+    pc.locator('.f-open').filter(has_text=target.name).click()
+    pc.locator('#aiOptions summary').click()
     el('skill').select_option('user-titles')
     el('generate').click()
     expect(el('after')).to_contain_text('开始')
     assert 'Translate menu titles only.' in native.calls[-1][-1]['system']
     el('deny').click()
+    el('proposal').fill('title=Play')
     row = next(item for item in post('skills/list')['skills'] if item['id']=='user-titles')
     post('skills/toggle',dict(id=row['id'],revision=row['revision'],enabled=False,approved=True))
     before = len(native.calls)
@@ -145,7 +150,8 @@ def exercise(browser, data, lan):
     print('PASS real skill installation to selector and native provider prompt, disabling blocks a stale browser and direct API')
     mobile('settings')
     expect(m('policySave')).to_be_hidden()
-    expect(m('policyScope')).to_be_disabled()
+    expect(m('policyScope')).to_have_count(0)
+    expect(m('policyReadOnly')).to_be_disabled()
     nav('settings')
     el('policyReadOnly').check()
     el('policyAI').uncheck()
@@ -158,11 +164,13 @@ def exercise(browser, data, lan):
     nav('settings')
     el('policyGrant').click()
     expect(el('policyState')).to_contain_text('One left')
-    el('revoke').click()  # discard the independent browser-import draft before opening a sample
-    nav('assistant')
-    el('refreshTools').click()
-    el('createSample').click()
-    expect(el('filename')).to_have_text('agent-sample.ini')
+    nav('files')
+    pc.locator('.f-open').filter(has_text=target.name).click()
+    el('proposal').fill('title=Updated')
+    el('review').click()
+    el('allow').click()
+    expect(el('notice')).to_contain_text('verified')
+    assert target.read_text() == 'title=Updated'
     assert not post('policy/get',origin=lan)['writable']
     nav('settings')
     el('policyAI').check()
@@ -173,14 +181,27 @@ def exercise(browser, data, lan):
     expect(el('policyRevoke')).to_be_visible()
     el('policyRevoke').click()
     expect(el('policyState')).to_contain_text('Read-only')
-    print('PASS console-only permission controls, AI denial before provider, one-shot sample, temporary grant and revoke')
+    print('PASS console-only permission controls, AI denial before provider, one-shot file edit, temporary grant and revoke')
     nav('models')
-    el('provider').select_option('Cursor')
-    expect(el('testModel')).to_be_disabled()
-    el('provider').select_option('豆包工作')
-    expect(el('testCatalog')).to_be_disabled()
+    for vendor in ('Cursor','豆包工作'):
+        expect(el('provider').locator(f'option[value="{vendor}"]')).to_have_count(0)
     assert len(native.calls) == before and not errors, errors
-    print('PASS no fake model probes or background API traffic for manual providers, no browser errors')
+    print('PASS no manual providers or unrequested traffic, no browser errors')
+    # Existing backend restrictions must survive a save in the simplified form.
+    state = post('policy/get')
+    post('policy/set',dict(scope='workspace',directory='save',agentAccess='ask',
+         readOnly=False,allowAI=True,access='once',approved=True,revision=state['revision']))
+    nav('settings')
+    el('policyRefresh').click()
+    expect(el('policyState')).to_contain_text('workspace/save')
+    expect(el('policyDirectory')).to_have_count(0)
+    el('policyReadOnly').check()
+    with pc.expect_response('**/api/console/policy/set') as saved:
+        el('policySave').click()
+    assert saved.value.ok
+    policy = post('policy/get')
+    assert policy['scope']=='workspace' and policy['directory']=='save' and policy['readOnly']
+    print('PASS hidden directory and scope survive settings changes without widening permissions')
     for p in pages:
         p.close()
 

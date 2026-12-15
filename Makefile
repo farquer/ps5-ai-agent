@@ -17,7 +17,7 @@ SRCS    := src/main.c src/server.c src/lan.c src/lan_network.c src/api.c src/htt
            src/history.c src/policies.c src/skill_store.c src/diagnostics.c src/updates.c \
            gen/assets.c .deps/src/cJSON/cJSON.c
 HEADERS := $(wildcard src/*.h) .deps/src/cJSON/cJSON.h VERSION
-ASSETS  := $(sort $(wildcard web/*)) $(wildcard skills/*/SKILL.md) launcher/param.json launcher/icon0.png
+ASSETS  := $(sort $(filter-out web/desktop.js,$(wildcard web/*))) $(wildcard skills/*/SKILL.md) launcher/param.json launcher/icon0.png
 ASSET_ENTRIES := $(foreach f,$(filter web/%,$(ASSETS)),/$(notdir $(f))=$(f)) \
                  $(foreach f,$(filter skills/% launcher/%,$(ASSETS)),$(f)=$(f)) cacert.pem=.deps/cache/cacert.pem
 
@@ -64,7 +64,7 @@ fetch:
 .deps/host/.stamp: scripts/deps.sh src/mbedtls_user_config.h | fetch
 	./scripts/deps.sh host
 
-gen/assets.c: scripts/gen-assets.py $(ASSETS) .deps/cache/cacert.pem
+gen/assets.c: Makefile scripts/gen-assets.py $(ASSETS) .deps/cache/cacert.pem
 	$(PYTHON) scripts/gen-assets.py --out $@ $(ASSET_ENTRIES)
 
 .build/ps5/src/ps5_file_errors.o: src/ps5_file_errors.c Makefile

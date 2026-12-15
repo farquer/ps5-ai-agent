@@ -729,35 +729,6 @@ done:
   return status;
 }
 
-/* Local first-run check. The client cannot choose a path or supply content. */
-#define SAMPLE_NAME "agent-sample.ini"
-static int
-create_sample(const cJSON *in, cJSON *out) {
-  if(!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "approved"))) return 403;
-  if(cJSON_GetArraySize(in) != 1) return 400;
-  const char *leaf = SAMPLE_NAME;
-  if(!policy_permits("workspace",leaf,1)) return 403;
-  const char *contents = "title=Start\nlanguage=en\n";
-  int dir = workspace();
-  if(dir < 0) return 500;
-  if(!policy_permits("workspace",leaf,1)) { close(dir); return 403; }
-  int fd = openat(dir, leaf, O_WRONLY | O_CREAT | O_NOFOLLOW | O_EXCL, 0600);
-  if(fd < 0) {
-    int status = errno == EEXIST ? 409 : 500;
-    close(dir);
-    return status;
-  }
-  int ok = !write_all(fd,contents) && !fsync(fd);
-  if(close(fd)) ok = 0;
-  if(ok) policy_written();
-  struct document saved = {0};
-  if(ok) ok = read_text(dir,leaf,TARGET,&saved)==200 && !strcmp(saved.text,contents);
-  if(ok) ok = cJSON_AddStringToObject(out,"path",leaf) && add_document(out,&saved);
-  free(saved.text);
-  close(dir);
-  return ok ? 200 : 500;
-}
-
 int
 console_request(const char *action, const cJSON *in, const char *raw, size_t size, cJSON **out) {
   /* cJSON represents strings as C strings; reject embedded NUL before using them. */
@@ -773,9 +744,8 @@ console_request(const char *action, const cJSON *in, const char *raw, size_t siz
        strcmp(action,"restore")) return 404;
   }
   int scan = !strcmp(action,"inventory");
-  int sample = !strcmp(action, "sample");
   int audit = !strcmp(action,"audit");
-  if(!scan && !sample && !audit && strcmp(action,"read") && strcmp(action,"write") &&
+  if(!scan && !audit && strcmp(action,"read") && strcmp(action,"write") &&
      strcmp(action,"versions") && strcmp(action,"version") && strcmp(action,"restore")) return 404;
   console_lock();
   int status;
@@ -789,9 +759,9 @@ console_request(const char *action, const cJSON *in, const char *raw, size_t siz
   if(scan) status = inventory(*out,agent);
   else if(audit) status = audit_list(*out);
   else {
-    status = sample ? create_sample(in,*out) : file_action(in,action,*out,agent);
-    const char *scope = sample ? "workspace" : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"scope"));
-    const char *path = sample ? SAMPLE_NAME : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"path"));
+    status = file_action(in,action,*out,agent);
+    const char *scope = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"scope"));
+    const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in,"path"));
     audit_record(action,scope,path,status,*out);
   }
   console_unlock();

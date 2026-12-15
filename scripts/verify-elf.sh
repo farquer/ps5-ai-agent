@@ -94,7 +94,11 @@ for name in ["launcher/param.json","launcher/icon0.png"] + [
         str(path.relative_to(root)) for path in sorted((root / "web").glob("*")) +
         sorted((root / "skills").glob("*/SKILL.md")) if path.is_file()]:
     content = (root / name).read_bytes()
-    check("embeds current " + name, bool(content) and content in data)
+    if name == "web/desktop.js":
+        check("Go demo file import and export excluded", content not in data and
+              b'browserImport' not in data and b'Allow once and download' not in data)
+    else:
+        check("embeds current " + name, bool(content) and content in data)
 params = json.loads((root / "launcher/param.json").read_bytes())
 check("launcher targets local homepage", params["deeplinkUri"] == "http://127.0.0.1:3010/")
 check("launcher category and ID", params["applicationCategoryType"] == 65536 and params["titleId"] == "AIAG03010")

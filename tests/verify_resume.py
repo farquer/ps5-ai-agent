@@ -55,7 +55,10 @@ def grant():
     assert post('policy/grant',dict(approved=True,revision=state['revision']))['writable']
 
 
-def resume(proc, status):
+def resume(proc, status, data):
+    path = data/'workspace/resume.ini'
+    path.parent.mkdir(exist_ok=True)
+    path.write_text('original')
     old = listeners(proc)
     assert len(old) == (2 if status['lan']=='ready' else 1),old
     grant()
@@ -67,7 +70,9 @@ def resume(proc, status):
     wait_rebound(proc, old, status)
     policy = post('policy/get')
     assert not policy['writable'] and policy['grantSeconds'] == 0 and not policy['allowAI']
-    post('sample',dict(approved=True),403)
+    target = dict(scope='workspace',path=path.name)
+    post('write',dict(target,revision=post('read',target)['revision'],text='new',approved=True),403)
+    assert path.read_text() == 'original'
 
 
 def direct(data, addresses):
@@ -77,7 +82,7 @@ def direct(data, addresses):
         assert ip in addresses
         assert request(ip,'/')[0] == 200
         for _ in range(3):
-            resume(proc, status)
+            resume(proc, status, data)
             assert request(ip,'/')[0] == 200
             assert request(ip,'/',headers={'Host':'example.invalid'})[0] == 403
         assert (data/'startup.log').read_text().count('Refreshing listeners after SIGCONT') == 3
@@ -90,7 +95,7 @@ def disabled(data):
     with host(data) as proc:
         status = wait_for_lan(proc,'disabled')
         assert not status['lanUrl']
-        resume(proc,status)
+        resume(proc, status, data)
         print('PASS SIGCONT with LAN disabled refreshes only loopback and preserves local-only mode')
 
 
@@ -104,7 +109,7 @@ def paired(data, ip):
     with host(data) as proc:
         status = wait_for_lan(proc,'ready')
         assert status['lanMode']=='paired' and status['lanUrl']==f'https://{ip}:{PORT}'
-        resume(proc,status)
+        resume(proc, status, data)
         bad = http.client.HTTPSConnection(ip,PORT,timeout=4,context=ctx)
         try:
             bad.request('GET','/')
@@ -128,7 +133,7 @@ def paired(data, ip):
     with host(data) as proc:
         status = wait_for_lan(proc,'key_permissions')
         assert not status['lanUrl']
-        resume(proc,status)
+        resume(proc, status, data)
         print('PASS invalid paired credentials stay unavailable after SIGCONT without opening plain LAN')
 
 

@@ -119,7 +119,7 @@ audit_load(struct document *doc) {
   cJSON_ArrayForEach(row,log) {
     const char *op = field(row,"operation");
     if(!cJSON_IsObject(row) || cJSON_GetArraySize(row)!=5 || !op ||
-       (strcmp(op,"sample") && strcmp(op,"read") && strcmp(op,"write") && strcmp(op,"versions") &&
+       (strcmp(op,"read") && strcmp(op,"write") && strcmp(op,"versions") &&
         strcmp(op,"version") && strcmp(op,"restore")) ||
        !field(row,"path") || !field(row,"scope") ||
        !cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(row,"timestamp")) ||

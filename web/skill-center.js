@@ -59,13 +59,13 @@
       </div>
     </article>
     <article id="skillImport" hidden>
-      <h2 data-sk="import"></h2><p data-sk="help"></p>
+      <details id="skillAdvanced"><summary data-sk="import"></summary><p data-sk="help"></p>
       <div class="skill-row"><button id="skillNew" data-sk="create"></button>
         <label class="button" for="skillFile" data-sk="choose"></label>
         <input type="file" id="skillFile" accept=".md,text/markdown"></div>
       <label for="skillDraft" data-sk="draft"></label>
       <textarea id="skillDraft" rows="7" spellcheck="false" maxlength="16384" dir="auto"></textarea>
-      <button class="primary" id="skillPreview" data-sk="preview"></button>
+      <button class="primary" id="skillPreview" data-sk="preview"></button></details>
     </article>
     <article id="skillDecision" tabindex="-1" hidden>
       <h2 id="skillAction"></h2><p id="skillCaution"></p>
@@ -200,6 +200,7 @@
     }
   }
   function setDraft(value) {
+    $('skillAdvanced').open = true;
     draft = value;
     $('skillDraft').value = value;
     decision = null;

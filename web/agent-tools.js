@@ -45,13 +45,6 @@
     ['ask','写入前询问','Ask before changes'],['off','禁止','Disabled'],['read','只读','Read only'],['write','允许直接修改','Allow direct changes']]);
   add(panel,'p','','仅在可信局域网使用。同网段的设备都可以读取主机数据，向模型发送数据，并在自己的页面确认写入或待机。「允许直接修改」会跳过写入确认。',
     'Use a trusted network. Subnet clients can read console data, share it with models and approve writes or rest mode on their own device. Direct changes skip confirmation.');
-  const advanced = add(panel,'details','policyAdvanced');
-  add(advanced,'summary','','可选范围限制','Optional scope restrictions');
-  const scope = select(advanced,'policyScope','允许的范围','Allowed scope',[
-    ['all','全部支持的文件','All supported files'],['workspace','工作区','Workspace'],
-    ['app','应用配置','App configurations'],['fan','风扇配置','Fan configuration']]);
-  const directory = field(advanced,'input','policyDirectory','相对目录，可留空','Relative folder, optional',1);
-  directory.maxLength = 1023;
   const locked = field(panel,'input','policyReadOnly','仅允许读取主机文件','Read-only console files');
   const ai = field(panel,'input','policyAI','允许通过助手向模型发起请求','Allow model requests through the assistant');
   const access = select(panel,'policyAccess','只读时的临时授权','Temporary access while read-only',[
@@ -69,8 +62,7 @@
   function showPolicy() {
     panel.hidden = !native();
     const local = state && state.local;
-    for (const input of [locked,ai,access,scope,directory,apply,agentAccess]) input.disabled = busy || !local;
-    directory.disabled = directory.disabled || !['workspace','app'].includes(scope.value);
+    for (const input of [locked,ai,access,apply,agentAccess]) input.disabled = busy || !local;
     access.disabled = access.disabled || !locked.checked;
     grant.hidden = !local || !state.readOnly || !!temporary();
     revoke.hidden = !local || !temporary();
@@ -93,8 +85,6 @@
     deadline = state ? performance.now()+state.grantSeconds*1000 : 0;
     if (state && (reset || !dirty)) {
       agentAccess.value = state.agentAccess || 'off';
-      scope.value = state.scope;
-      directory.value = state.directory;
       locked.checked = state.readOnly;
       ai.checked = state.allowAI;
       access.value = state.access;
@@ -104,13 +94,10 @@
       refreshId++;
       toolMessage = '';
       snapshot = null;
-      $('consoleFiles').textContent = '';
       $('readings').textContent = '';
       if (consoleFile || reportMode || $('editor').hidden) clearFile();
-      else clearTransfer();
       document.dispatchEvent(new Event('agent-permissions'));
     } else if (changed && consoleFile && !writing) clearFile();
-    if (state && !state.allowAI) clearTransfer();
     showPolicy();
     showChat();
     if (changed) render();
@@ -132,7 +119,7 @@
   async function setPolicy(action) {
     if (busy || !state || !state.local) return;
     const body = {approved:true,revision:state.revision};
-    if (action === 'set') Object.assign(body,{scope:scope.value,directory:directory.disabled ? '' : directory.value,
+    if (action === 'set') Object.assign(body,{scope:state.scope,directory:state.directory,
       readOnly:locked.checked,allowAI:ai.checked,agentAccess:agentAccess.value,access:access.value});
     fetching++;
     busy = true;
@@ -152,7 +139,7 @@
   revoke.onclick = () => setPolicy('revoke');
   refresh.onclick = () => loadPolicy(true);
   window.AgentPolicy = Object.freeze({
-    canRead, canWrite:(s,p) => !!(canRead(s,p) && allowed()),
+    ready:() => !!state, canRead, canWrite:(s,p) => !!(canRead(s,p) && allowed()),
     async checkAI(skill,catalog = false) {
       if (!runtime) await checkStatus();
       if (runtime && runtime.platform === 'Desktop Go') return;
@@ -223,8 +210,7 @@
   const destination = () => [$('provider').value, $('model').value.trim()].filter(Boolean).join(' · ');
   function showModels() {
     models.hidden = !native();
-    checkKey.disabled = checkModel.disabled = testing || manual() || unavailable() || (isBuddy() && !wbSignedIn);
-    if (manual()) health.textContent = t('manualInfo');
+    checkKey.disabled = checkModel.disabled = testing || unavailable() || (isBuddy() && !wbSignedIn);
   }
   function reason(e) {
     const msg = String(e.message);
@@ -472,10 +458,8 @@
   confirmErase(false);
   function updateSend() {
     const local = ['version','status','standby'].includes(window.ChatAgent.intent(message.value));
-    const noProvider = manual() || unavailable() || (isBuddy() && !wbSignedIn);
+    const noProvider = unavailable() || (isBuddy() && !wbSignedIn);
     send.disabled = working || !loaded || !!ticket || (noProvider && (!local || !!attachment));
-    if (manual() && !local && !response.textContent) response.textContent = t('manualInfo');
-    else if ((!manual() || local) && response.textContent === t('manualInfo')) response.textContent = '';
   }
   function showChat() {
     recipient.textContent = ($('model').value || tr('选择模型','Choose model'))+' ▾';
@@ -621,7 +605,7 @@
   async function armScreen(incoming) {
     if (working || ticket || attachment) return;
     if (!agentEnabled()) { response.textContent = agentInfo.textContent; return; }
-    if (!$('model').value || manual() || isBuddy()) { response.textContent = screenError({status:415}); return; }
+    if (!$('model').value || isBuddy()) { response.textContent = screenError({status:415}); return; }
     const id = ++captureId;
     const args = {policyRevision:state.revision,provider:$('provider').value,model:$('model').value};
     ticket = args;
